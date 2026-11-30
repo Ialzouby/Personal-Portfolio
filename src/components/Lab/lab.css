@@ -74,6 +74,31 @@ body.rl-body { background: #000; }
 
 .rl.rl--inspect .header-nav { opacity: 0 !important; visibility: hidden; pointer-events: none; }
 
+@media (max-width: 991.98px) {
+  .rl .header-nav .header-pill {
+    position: relative;
+    z-index: 1000;
+    width: fit-content;
+    margin-inline: auto 0;
+    padding: 0;
+    border-radius: 12px;
+  }
+  .rl .header-nav .profile-link { display: none !important; }
+  .rl .header-nav .mobile-menu-toggle {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+  }
+  .rl .header-nav .mobile-menu-toggle:hover {
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+}
+
 /* ---------- hero: what the work is, loud; who made it, quiet ---------- */
 .rl .rl-hero {
   min-height: 100vh;
