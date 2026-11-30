@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="An interactive robotics lab exploring how an AI system turns perception into movement.">
+  <meta name="theme-color" content="#101718">
+  <title>Motion Lab — Intelligence in motion</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+  <script type="module" src="./main.mjs"></script>
+</head>
+<body id="top">
+  <div class="page">
+    <header class="site-header">
+      <a class="brand" href="#top"><img src="./mark.svg" alt="" width="31" height="31"><span>Motion<span class="brand-accent">Lab</span></span></a>
+      <nav aria-label="Main navigation">
+        <a href="#loop">The signal</a>
+        <a href="#lab">Simulator</a>
+      </nav>
+      <button class="motion-toggle" type="button" aria-pressed="false"><span class="motion-symbol" aria-hidden="true"></span><span>Motion on</span></button>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="slash-mark" aria-hidden="true"></span> Embodied intelligence</p>
+          <h1 id="hero-title">A thought.<br><em>A movement.</em></h1>
+          <p class="hero-description">Follow a signal from a shape in the robot’s field of view to a movement of its gripper.</p>
+          <div class="hero-actions">
+            <a class="primary-button" href="#loop">Follow the signal</a>
+            <a class="secondary-link" href="#lab">Run the simulator</a>
+          </div>
+        </div>
+
+        <figure class="stage hero-stage" id="hero-stage" aria-label="3D model of a robotic arm on a circular workbench">
+          <div class="stage-label"><span class="indicator"></span> INTERACTIVE 3D</div>
+          <div class="scene" id="hero-scene" aria-hidden="true"></div>
+          <div class="stage-bottom">
+            <span class="drag-instruction">Drag to orbit</span>
+            <span class="fallback-note stage-readout">Still preview</span>
+            <button class="orbit-button" data-view="hero" type="button" aria-label="Rotate the robotic arm view" title="Rotate view"><span aria-hidden="true">⟳</span></button>
+          </div>
+        </figure>
+      </section>
+
+      <div class="overview" aria-label="The robotics loop">
+        <div><span class="system-icon icon-sense" aria-hidden="true"></span><span>Perceive</span></div>
+        <i aria-hidden="true"></i>
+        <div><span class="system-icon icon-plan" aria-hidden="true"></span><span>Plan</span></div>
+        <i aria-hidden="true"></i>
+        <div><span class="system-icon icon-act" aria-hidden="true"></span><span>Act</span></div>
+        <i class="overview-return" aria-hidden="true"></i>
+        <div><span class="system-icon icon-return" aria-hidden="true">↻</span><span>Check feedback</span></div>
+      </div>
+
+      <section class="loop" id="loop" aria-labelledby="loop-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow"><span class="slash-mark" aria-hidden="true"></span> Inside the loop</p>
+            <h2 id="loop-title">How a signal moves.</h2>
+          </div>
+          <p>Follow the same observation as the classifier, planner, and controller each turn it into something the next stage can use.</p>
+        </div>
+        <div class="story">
+          <figure class="story-stage stage" aria-label="Animated 3D diagram of perception, planning, and control">
+            <div class="scene" id="signal-scene" aria-hidden="true"></div>
+            <div class="story-caption"><span id="signal-label">Model output</span><strong id="signal-output">Shape class</strong></div>
+          </figure>
+          <div class="story-steps" aria-label="Signal stages">
+            <article class="story-step" id="perception" data-chapter="0" aria-current="step">
+              <p class="eyebrow">Perception</p>
+              <h3>See the part.</h3>
+              <p>A small classifier compares simulated measurements against examples of blocks, cylinders, and wedges. It passes the shape class to the planner.</p>
+            </article>
+            <article class="story-step" id="planning" data-chapter="1">
+              <p class="eyebrow">Planning</p>
+              <h3>Choose a path.</h3>
+              <p>The task policy combines the shape and the goal to choose where to pick up, lift, and place the part.</p>
+            </article>
+            <article class="story-step" id="control" data-chapter="2">
+              <p class="eyebrow">Control</p>
+              <h3>Move and check.</h3>
+              <p>Inverse kinematics converts each waypoint into joint angles. If the grip sensor detects a slip, the planner gets a new pickup point.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="lab" id="lab" aria-labelledby="lab-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow"><span class="slash-mark" aria-hidden="true"></span> The simulator</p>
+            <h2 id="lab-title">Give the arm a job.</h2>
+          </div>
+          <p>Pick a task and run it. Watch each stage light up as the model’s output becomes physical motion.</p>
+        </div>
+
+        <div class="console">
+          <div class="console-body">
+            <div class="console-controls">
+              <fieldset>
+                <legend>Task</legend>
+                <label class="task-option"><input type="radio" name="task" value="sort" checked><span><strong>Sort a part</strong><small>Classify a part and move it to its tray.</small></span></label>
+                <label class="task-option"><input type="radio" name="task" value="stack"><span><strong>Stack a part</strong><small>Place a round part on a raised block.</small></span></label>
+                <label class="task-option"><input type="radio" name="task" value="recover"><span><strong>Recover a grip</strong><small>Respond to a part that slips during a lift.</small></span></label>
+              </fieldset>
+              <div class="console-actions">
+                <button class="run-button" id="run" type="button"><span class="play-icon" aria-hidden="true"></span><span>Run sequence</span></button>
+                <button class="reset-button" id="reset" type="button" aria-label="Reset sequence" title="Reset sequence"><span aria-hidden="true">↺</span></button>
+              </div>
+            </div>
+            <figure class="stage lab-stage" id="lab-stage" aria-label="Simulation of the selected robotic arm task">
+              <div class="stage-label"><span class="indicator"></span><span id="scene-status">ARM / READY</span></div>
+              <div class="scene" id="lab-scene" aria-hidden="true"></div>
+              <div class="stage-bottom">
+                <span class="stage-readout" id="scene-readout">Awaiting task</span>
+                <span class="fallback-note stage-readout">Still preview</span>
+                <button class="orbit-button" data-view="lab" type="button" aria-label="Rotate the simulation view" title="Rotate view"><span aria-hidden="true">⟳</span></button>
+              </div>
+            </figure>
+          </div>
+          <div class="sequence">
+            <ol class="phase-list" aria-label="Signal path">
+              <li data-phase="perceive"><span class="system-icon icon-sense" aria-hidden="true"></span><span>Perceive</span></li>
+              <li data-phase="plan"><span class="system-icon icon-plan" aria-hidden="true"></span><span>Plan</span></li>
+              <li data-phase="act"><span class="system-icon icon-act" aria-hidden="true"></span><span>Act</span></li>
+              <li data-phase="feedback"><span class="system-icon icon-return" aria-hidden="true">↻</span><span>Feedback</span></li>
+            </ol>
+            <div class="sequence-track" aria-hidden="true"><div id="sequence-fill"></div></div>
+            <div class="sequence-output"><span id="sequence-message" role="status">Ready to run</span><time id="elapsed" aria-label="Elapsed simulation time">0.0 s</time></div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+    <footer class="footer">
+      <a class="brand" href="#top"><img src="./mark.svg" alt="" width="27" height="27"><span>Motion<span class="brand-accent">Lab</span></span></a>
+      <span>Interactive robotics sandbox</span>
+      <a href="#top">Back to top</a>
+    </footer>
+  </div>
+</body>
+</html>

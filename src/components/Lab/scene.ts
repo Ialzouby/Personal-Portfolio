@@ -1,0 +1,1145 @@
+/* The 3D scene behind /lab: the InMoov robot, the motion model living inside its head,
+   and a Mixamo character beside it performing the same motion.
+   Plain three.js, no React wrapper, so the whole thing mounts and disposes in one place.
+   The animation is an illustration of the pipeline, not live model output. */
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { buildHardware, HARDWARE, type Hardware, type HardwareId } from "./hardware";
+import { buildGarage, type GarageData } from "./garage";
+import { buildArchitecture } from "./architecture";
+
+export const PROMPTS = [
+  { id: "wave", label: "Wave with the right hand", text: "a person waves with the right hand", hot: [2] },
+  { id: "flex", label: "Flex both arms", text: "a person flexes both arms", hot: [2] },
+  { id: "squat", label: "Do a deep squat", text: "a person does a deep squat", hot: [4, 5] },
+  { id: "dance", label: "Dance to the beat", text: "a person dances to the beat", hot: [2] },
+];
+
+const ACCENT = 0x4b9cd3; // Carolina blue
+const ACCENT_CSS = "#4b9cd3";
+export type LabTheme = "light" | "dark";
+const THEMES = {
+  dark: { bg: 0x000000, ink: 0xffffff, dim: 0x34383e, cover: 0xecebe6, frame: 0x9a9c9f, stand: 0x1b1d20, skin: 0xdedcd5,
+          tokenBg: "#0a0a0a", tokenInk: "#ffffff", tokenLine: "rgba(255,255,255,0.45)", tokenSide: 0x2a2a2a },
+  light: { bg: 0xffffff, ink: 0x111111, dim: 0xc5cad2, cover: 0xdfe3e8, frame: 0x666c74, stand: 0xc9cdd3, skin: 0xbfc4cb,
+           tokenBg: "#ffffff", tokenInk: "#111111", tokenLine: "rgba(17,17,17,0.4)", tokenSide: 0xd4d8dd },
+};
+type Palette = (typeof THEMES)["dark"];
+const HIP_H = 0.93;
+
+const JOINTS = [
+  "spine", "chest", "head",
+  "shL", "elL", "shR", "elR",
+  "hipL", "knL", "anL", "hipR", "knR", "anR",
+] as const;
+type JointName = (typeof JOINTS)[number];
+type Pose = { y: number; z: number; ry: number; r: Record<JointName, [number, number, number]> };
+
+const newPose = (): Pose => {
+  const r = {} as Pose["r"];
+  JOINTS.forEach((j) => (r[j] = [0, 0, 0]));
+  return { y: 0, z: 0, ry: 0, r };
+};
+
+/* Rotation conventions: the figure faces +z (the camera), its left side is +x.
+   Negative rx swings a limb forward; +rz lifts a left limb outward, -rz a right one.
+   Motions 0-3 are the prompts; anything else (REST) is standing still. */
+const REST = 4;
+function poseFor(motion: number, t: number, out: Pose) {
+  out.y = 0; out.z = 0; out.ry = 0;
+  JOINTS.forEach((j) => { const a = out.r[j]; a[0] = 0; a[1] = 0; a[2] = 0; });
+  const r = out.r;
+  if (motion === REST) return; // every joint at zero: the pose the tour's hardware and cables are laid out in
+  r.shL[2] = 0.09; r.shR[2] = -0.09;
+  r.elL[0] = -0.12; r.elR[0] = -0.12;
+  r.chest[0] = Math.sin(t * 1.6) * 0.015;
+
+  if (motion === 0) {
+    // wave: right arm up, forearm swings about vertical
+    r.shR[2] = -1.15 + Math.sin(t * 2.2) * 0.05;
+    r.elR[0] = 0;
+    r.elR[2] = -1.8 + Math.sin(t * 6) * 0.35;
+    r.spine[2] = 0.04;
+    r.head[2] = 0.07 + Math.sin(t * 7) * 0.02;
+    r.head[1] = -0.12;
+    r.shL[2] = 0.14;
+  } else if (motion === 1) {
+    // double-biceps flex: upper arms level, forearms curl up and in, held then eased off
+    const p = 0.5 - 0.5 * Math.cos(t * 3.4);
+    const f = p * p * (3 - 2 * p);
+    r.shL[2] = 1.38 + 0.14 * f; r.shR[2] = -(1.38 + 0.14 * f);
+    r.elL[0] = 0; r.elR[0] = 0;
+    r.elL[2] = 1.35 + 0.8 * f; r.elR[2] = -(1.35 + 0.8 * f);
+    r.chest[0] = -0.05 - 0.06 * f; r.spine[0] = -0.03 * f;
+    const look = Math.sin(t * 0.85); // admire one arm, then the other
+    r.head[1] = look * 0.45; r.chest[1] = look * 0.1;
+    r.hipL[2] = 0.1; r.hipR[2] = -0.1; r.anL[2] = -0.1; r.anR[2] = 0.1;
+    out.y = -0.86 * (1 - Math.cos(0.1));
+  } else if (motion === 2) {
+    // deep squat
+    const raw = 0.5 - 0.5 * Math.cos(t * 2.2);
+    const s = raw * raw * (3 - 2 * raw);
+    const hip = 1.25 * s, shin = 0.95 * s;
+    r.hipL[0] = -hip; r.hipR[0] = -hip;
+    r.knL[0] = hip + shin; r.knR[0] = hip + shin;
+    r.anL[0] = -shin; r.anR[0] = -shin;
+    out.y = -(0.44 * (1 - Math.cos(hip)) + 0.42 * (1 - Math.cos(shin)));
+    out.z = -(0.44 * Math.sin(hip) - 0.42 * Math.sin(shin));
+    r.spine[0] = 0.45 * s; r.chest[0] = 0.15 * s; r.head[0] = -0.3 * s;
+    r.shL[0] = -1.45 * s; r.shR[0] = -1.45 * s;
+  } else if (motion === 3) {
+    // dance: knees bounce on every beat while the arms trade places, one pointing up, one tucked in
+    const w = t * 5, s = Math.sin(w);
+    const beat = 0.5 + 0.5 * Math.cos(w * 2);
+    const h = 0.5 + 0.5 * s, a = h * h * (3 - 2 * h), b = 1 - a; // a: right arm up, b: left arm up
+    const k = 0.14 + 0.16 * beat;
+    r.hipL[0] = -k; r.hipR[0] = -k; r.knL[0] = 2 * k; r.knR[0] = 2 * k; r.anL[0] = -k; r.anR[0] = -k;
+    out.y = -0.86 * (1 - Math.cos(k));
+    out.ry = s * 0.14;
+    r.spine[2] = s * 0.1; r.chest[2] = s * 0.05; r.chest[1] = -s * 0.18;
+    r.head[1] = -s * 0.3; r.head[0] = 0.07 * beat; r.head[2] = s * 0.06;
+    r.shR[2] = -(0.35 + 2.2 * a); r.shR[0] = -0.5 * b;
+    r.elR[0] = -(1.5 + 0.2 * beat) * b; r.elR[2] = -0.2 * a;
+    r.shL[2] = 0.35 + 2.2 * b; r.shL[0] = -0.5 * a;
+    r.elL[0] = -(1.5 + 0.2 * beat) * a; r.elL[2] = 0.2 * b;
+  }
+}
+
+/* A figure's smoothed pose. The same Pose drives both real models below. */
+type Figure = { cur: Pose; motion: number; follow: number };
+const newFigure = (follow: number): Figure => ({ cur: newPose(), motion: 0, follow });
+
+function smoothPose(fig: Figure, target: Pose, k: number) {
+  const c = fig.cur;
+  c.y += (target.y - c.y) * k;
+  c.z += (target.z - c.z) * k;
+  c.ry += (target.ry - c.ry) * k;
+  for (const j of JOINTS) {
+    const a = c.r[j], b = target.r[j];
+    a[0] += (b[0] - a[0]) * k; a[1] += (b[1] - a[1]) * k; a[2] += (b[2] - a[2]) * k;
+  }
+}
+
+const _e = new THREE.Euler(), _r = new THREE.Quaternion(), _t = new THREE.Quaternion();
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const rot = (a: [number, number, number]) => _r.setFromEuler(_e.set(a[0], a[1], a[2], "XYZ"));
+
+/* ---- the human: Mixamo "X Bot" character, a real skinned mesh ----
+   The pose is authored for an arms-down figure whose joints are world-aligned at rest.
+   Each Mixamo bone gets  local = restLocal * W^-1 * R * W  where W is the bone's rest
+   orientation in the character's frame, which makes R act as if the bone were world-aligned. */
+type Human = {
+  root: THREE.Group;
+  skin?: THREE.MeshStandardMaterial;
+  accent?: THREE.MeshStandardMaterial;
+  ready: boolean;
+  bones: Record<string, { bone: THREE.Object3D; L: THREE.Quaternion; W: THREE.Quaternion; Wi: THREE.Quaternion }>;
+  hipsRest: THREE.Vector3;
+  toHips: THREE.Matrix3;
+  scale: number;
+};
+const HUMAN_BONES: Record<string, string> = {
+  hips: "Hips", spine: "Spine", chest: "Spine2", head: "Head",
+  shL: "LeftArm", elL: "LeftForeArm", haL: "LeftHand", shR: "RightArm", elR: "RightForeArm", haR: "RightHand",
+  hipL: "LeftUpLeg", knL: "LeftLeg", anL: "LeftFoot", hipR: "RightUpLeg", knR: "RightLeg", anR: "RightFoot",
+};
+function loadHuman(loader: GLTFLoader, url: string, pal: () => Palette): Human {
+  const h: Human = { root: new THREE.Group(), ready: false, bones: {}, hipsRest: new THREE.Vector3(), toHips: new THREE.Matrix3(), scale: 1 };
+  loader.load(url, (gltf) => {
+    const model = gltf.scene;
+    const skin = (h.skin = new THREE.MeshStandardMaterial({ color: pal().skin, roughness: 0.55, metalness: 0.05 }));
+    const joint = (h.accent = new THREE.MeshStandardMaterial({ color: ACCENT, roughness: 0.5, metalness: 0.1, emissive: ACCENT, emissiveIntensity: 0.25 }));
+    model.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isMesh) return;
+      m.frustumCulled = false; // it is a projection: it stands on its own pad of light and casts no shadow in the room
+      const old = m.material as THREE.Material;
+      m.material = /joint/i.test(old.name) ? joint : skin;
+      old.dispose();
+    });
+    h.root.add(model);
+    h.root.updateWorldMatrix(true, true);
+    const rootInv = h.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    for (const [key, name] of Object.entries(HUMAN_BONES)) {
+      const bone = model.getObjectByName("mixamorig" + name);
+      if (!bone) return;
+      const W = rootInv.clone().multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+      h.bones[key] = { bone, L: bone.quaternion.clone(), W, Wi: W.clone().invert() };
+    }
+    const hips = h.bones.hips.bone;
+    h.hipsRest.copy(hips.position);
+    h.toHips.setFromMatrix4(new THREE.Matrix4().copy(hips.parent!.matrixWorld).invert().multiply(h.root.matrixWorld));
+    h.scale = (hips.getWorldPosition(new THREE.Vector3()).y - h.root.getWorldPosition(new THREE.Vector3()).y) / HIP_H;
+    h.ready = true;
+  });
+  return h;
+}
+const DOWN = { L: new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -Math.PI / 2), R: new THREE.Quaternion().setFromAxisAngle(Z_AXIS, Math.PI / 2) };
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion();
+function driveHuman(h: Human, c: Pose, lookX: number, lookY: number) {
+  if (!h.ready) return;
+  const set = (key: string, R: THREE.Quaternion) => {
+    const b = h.bones[key];
+    b.bone.quaternion.copy(b.L).multiply(b.Wi).multiply(R).multiply(b.W);
+  };
+  set("hips", _q.setFromAxisAngle(_v.set(0, 1, 0), c.ry));
+  h.bones.hips.bone.position.copy(h.hipsRest).add(_v.set(0, c.y * h.scale, c.z * h.scale).applyMatrix3(h.toHips));
+  set("spine", rot(c.r.spine));
+  set("chest", rot(c.r.chest));
+  set("head", rot([c.r.head[0] + lookY * 0.2, c.r.head[1] + lookX * 0.35, c.r.head[2]]));
+  for (const s of ["L", "R"] as const) {
+    const down = DOWN[s];
+    set("sh" + s, _q.copy(rot(c.r[("sh" + s) as JointName])).multiply(down));
+    set("el" + s, _q.copy(_t.copy(down).invert()).multiply(rot(c.r[("el" + s) as JointName])).multiply(down));
+    set("hip" + s, rot(c.r[("hip" + s) as JointName]));
+    set("kn" + s, rot(c.r[("kn" + s) as JointName]));
+    set("an" + s, rot(c.r[("an" + s) as JointName]));
+  }
+}
+
+/* ---- the robot: InMoov, assembled from its printed-part meshes with every servo joint
+   kept as a named node. InMoov has no legs, so it takes the upper body of each motion. */
+/* The model's torso, chest plate and two stomach sections each arrive as one big shell, but on
+   the real robot each was printed as several smaller pieces and joined. This cuts a shell the
+   way a print bed forces you to: left and right halves, bands about a bed tall, and front and
+   back when it is deep. `toBody` maps the geometry into the robot's own frame (x forward,
+   y left, z up), where the cuts are straight. Returns one geometry per piece. */
+const PRINTED_IN_PIECES = new Set(["torso_link", "chestplate_link", "top_stomach_link", "mid_stomach_link"]);
+function slicePrinted(geo: THREE.BufferGeometry, toBody: THREE.Matrix4, band = 0.105) {
+  type P = { l: THREE.Vector3; b: THREE.Vector3 }; // a point in the mesh's frame and in the body's
+  const pos = geo.attributes.position, idx = geo.index;
+  const pts: P[] = [];
+  for (let i = 0; i < pos.count; i++) { const l = new THREE.Vector3().fromBufferAttribute(pos, i); pts.push({ l, b: l.clone().applyMatrix4(toBody) }); }
+  let tris: [P, P, P][] = [];
+  for (let i = 0, n = idx ? idx.count : pos.count; i < n; i += 3) tris.push([pts[idx ? idx.getX(i) : i], pts[idx ? idx.getX(i + 1) : i + 1], pts[idx ? idx.getX(i + 2) : i + 2]]);
+  const box = new THREE.Box3().setFromPoints(pts.map((p) => p.b)), size = box.getSize(new THREE.Vector3());
+  const cuts: [number, number][] = []; // [axis, where]
+  if (box.min.y < -0.03 && box.max.y > 0.03) cuts.push([1, 0]);
+  const bands = Math.max(1, Math.round(size.z / band));
+  for (let i = 1; i < bands; i++) cuts.push([2, box.min.z + (size.z * i) / bands]);
+  if (size.x > 0.13) cuts.push([0, box.min.x + size.x / 2]);
+  if (!cuts.length) return [geo];
+  const mix = (a: P, b: P, t: number): P => ({ l: a.l.clone().lerp(b.l, t), b: a.b.clone().lerp(b.b, t) });
+  for (const [axis, at] of cuts) {
+    const next: [P, P, P][] = [];
+    for (const tri of tris) {
+      const d = tri.map((p) => p.b.getComponent(axis) - at);
+      const above = d.map((x) => x > 1e-6), n = above.filter(Boolean).length;
+      if (n === 0 || n === 3) { next.push(tri); continue; }
+      // rotate so `a` is the corner alone on its side, then cut the two edges that leave it
+      const k = above.findIndex((x) => x === (n === 1));
+      const a = tri[k], b = tri[(k + 1) % 3], c = tri[(k + 2) % 3];
+      const da = d[k], ab = mix(a, b, da / (da - d[(k + 1) % 3])), ac = mix(a, c, da / (da - d[(k + 2) % 3]));
+      next.push([a, ab, ac], [ab, b, c], [ab, c, ac]);
+    }
+    tris = next;
+  }
+  // which piece a triangle belongs to: the cell its centre falls in
+  const pieces = new Map<string, number[]>();
+  const c = new THREE.Vector3();
+  for (const [p, q, r] of tris) {
+    c.copy(p.b).add(q.b).add(r.b).divideScalar(3);
+    const key = cuts.map(([axis, at]) => (c.getComponent(axis) > at ? 1 : 0)).join("");
+    let out = pieces.get(key);
+    if (!out) pieces.set(key, (out = []));
+    out.push(p.l.x, p.l.y, p.l.z, q.l.x, q.l.y, q.l.z, r.l.x, r.l.y, r.l.z);
+  }
+  return [...pieces.values()].filter((v) => v.length >= 9 * 12).map((v) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+    return g;
+  });
+}
+
+type Robot = { root: THREE.Group; ready: boolean; model?: THREE.Object3D; mats?: Record<string, THREE.MeshStandardMaterial>; joints: Record<string, { node: THREE.Object3D; rest: THREE.Quaternion; axis: THREE.Vector3 }> };
+function loadRobot(loader: GLTFLoader, url: string, pal: () => Palette, onReady?: (r: Robot) => void): Robot {
+  const r: Robot = { root: new THREE.Group(), ready: false, joints: {} };
+  loader.load(url, (gltf) => {
+    const mats: Record<string, THREE.MeshStandardMaterial> = (r.mats = {
+      cover: new THREE.MeshPhysicalMaterial({ color: pal().cover, roughness: 0.46, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35, bumpMap: layerLines(), bumpScale: 0.16 }),
+      frame: new THREE.MeshStandardMaterial({ color: pal().frame, roughness: 0.6, metalness: 0.1 }),
+      eyeball: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }),
+      iris: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2, emissive: ACCENT, emissiveIntensity: 0.6 }),
+      kinect: new THREE.MeshStandardMaterial({ color: 0x1d4a6b, roughness: 0.3, metalness: 0.5 }),
+    });
+    // split the big body shells into the pieces they were printed as, so each one joins on its own
+    gltf.scene.updateWorldMatrix(true, true);
+    const toBody = new THREE.Matrix4().copy(gltf.scene.matrixWorld).invert();
+    const shells: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && PRINTED_IN_PIECES.has(o.parent?.name ?? "")) shells.push(o as THREE.Mesh); });
+    for (const shell of shells) {
+      const pieces = slicePrinted(shell.geometry, new THREE.Matrix4().multiplyMatrices(toBody, shell.matrixWorld));
+      if (pieces.length < 2) continue;
+      pieces.forEach((g, i) => {
+        const piece = new THREE.Mesh(g, shell.material);
+        piece.name = `${shell.name || shell.parent!.name}_piece${i + 1}`;
+        piece.position.copy(shell.position);
+        piece.quaternion.copy(shell.quaternion);
+        piece.scale.copy(shell.scale);
+        shell.parent!.add(piece);
+      });
+      shell.parent!.remove(shell);
+      shell.geometry.dispose();
+    }
+    const creased = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+    gltf.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        if (!creased.has(m.geometry)) {
+          const g = toCreasedNormals(m.geometry, 0.7);
+          // the STL parts carry no UVs; map v to print height so the layer lines stack upward
+          const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+          for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + pos.getY(i)) * 30; uv[i * 2 + 1] = pos.getZ(i) / 0.012; }
+          g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+          creased.set(m.geometry, g);
+          m.geometry.dispose();
+        }
+        m.geometry = creased.get(m.geometry)!;
+        m.castShadow = m.receiveShadow = true;
+        const old = m.material as THREE.Material;
+        m.material = mats[old.name] ?? mats.frame;
+      }
+      const axis = o.userData?.axis as number[] | undefined;
+      if (axis) r.joints[o.name] = { node: o, rest: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(axis) };
+    });
+    // URDF is z-up, facing +x; the scene is y-up with figures facing +z
+    const zUp = new THREE.Group();
+    zUp.rotation.x = -Math.PI / 2;
+    zUp.add(gltf.scene);
+    r.root.add(zUp);
+    r.root.rotation.y = -Math.PI / 2;
+    r.model = gltf.scene;
+    r.ready = true;
+    onReady?.(r);
+  });
+  return r;
+}
+function driveRobot(r: Robot, c: Pose, lookX: number, lookY: number, live = 1) {
+  if (!r.ready) return;
+  const set = (name: string, angle: number) => {
+    const j = r.joints[name];
+    if (j) j.node.quaternion.copy(j.rest).multiply(_q.setFromAxisAngle(j.axis, angle * live));
+  };
+  set("waist_pan_joint", c.ry + c.r.chest[1]);
+  set("waist_roll_joint", c.r.spine[2]);
+  set("head_pan_joint", c.r.head[1] + lookX * 0.45);
+  set("head_tilt_joint", c.r.head[0] + lookY * 0.25);
+  set("head_roll_joint", -c.r.head[2]); // this joint frame is yawed half a turn
+  for (const s of ["l", "r"] as const) {
+    const sh = c.r[(s === "l" ? "shL" : "shR") as JointName], el = c.r[(s === "l" ? "elL" : "elR") as JointName];
+    set(s + "_shoulder_out_joint", sh[2]);
+    set(s + "_shoulder_lift_joint", sh[0]);
+    const side = Math.min(1, Math.abs(el[2]) / 1.2);
+    set(s + "_upper_arm_roll_joint", sh[1] + (s === "l" ? 1 : -1) * side * (Math.PI / 2));
+    set(s + "_elbow_flex_joint", el[0] - Math.abs(el[2]));
+  }
+}
+
+function tokenMesh(word: string, hot: boolean, font: string, pal: Palette) {
+  const H = 192, pad = 60;
+  const canvas = document.createElement("canvas");
+  let ctx = canvas.getContext("2d")!;
+  const f = `500 100px ${font}`;
+  ctx.font = f;
+  const W = Math.ceil(ctx.measureText(word).width) + pad * 2;
+  canvas.width = W; canvas.height = H;
+  ctx = canvas.getContext("2d")!;
+  ctx.font = f;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  if (hot) {
+    ctx.fillStyle = ACCENT_CSS;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#04121c";
+  } else {
+    ctx.fillStyle = pal.tokenBg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = pal.tokenLine;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, W - 6, H - 6);
+    ctx.fillStyle = pal.tokenInk;
+  }
+  ctx.fillText(word, W / 2, H / 2 + 6);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const scale = 0.34 / H;
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(W * scale, 0.34, 0.05),
+    [0, 1, 2, 3, 4, 5].map((i) =>
+      i === 4
+        ? new THREE.MeshBasicMaterial({ map: tex })
+        : new THREE.MeshBasicMaterial({ color: hot ? 0x3a7fb0 : pal.tokenSide })
+    )
+  );
+  return { mesh, width: W * scale };
+}
+
+/* A flat spur gear: toothed outline with a bore, extruded. */
+function gearGeometry(radius: number, teeth: number, thickness: number) {
+  const shape = new THREE.Shape();
+  const root = radius * 0.8, pitch = (Math.PI * 2) / teeth;
+  // one tooth: root land, rising flank, flat tip, falling flank
+  const profile: [number, number][] = [[0, root], [0.2, root], [0.33, radius], [0.62, radius], [0.75, root]];
+  for (let k = 0; k < teeth; k++)
+    for (const [f, r] of profile) {
+      const a = (k + f) * pitch;
+      if (k === 0 && f === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+  shape.closePath();
+  const hole = (x: number, y: number, r: number) => { const h = new THREE.Path(); h.absarc(x, y, r, 0, Math.PI * 2, true); shape.holes.push(h); };
+  hole(0, 0, radius * 0.18);
+  if (radius > 0.028) for (let k = 0; k < 5; k++) hole(Math.cos((k / 5) * 6.2832) * radius * 0.5, Math.sin((k / 5) * 6.2832) * radius * 0.5, radius * 0.14);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.14, bevelSize: radius * 0.018, bevelSegments: 2, curveSegments: 18 });
+  g.translate(0, 0, -thickness / 2);
+  return g;
+}
+
+/* Small tiling textures drawn on a canvas: print layer lines and brushed metal. */
+function canvasTexture(size: number, draw: (c: CanvasRenderingContext2D, n: number) => void, repeat = 1) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  draw(cv.getContext("2d")!, size);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = 8;
+  return tex;
+}
+const layerLines = () => canvasTexture(64, (c, n) => {
+  for (let y = 0; y < n; y++) { const g = Math.round(128 + 110 * Math.sin((y / n) * Math.PI * 2 * 4)); c.fillStyle = `rgb(${g},${g},${g})`; c.fillRect(0, y, n, 1); }
+});
+const brushed = () => canvasTexture(256, (c, n) => {
+  c.fillStyle = "#808080"; c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 2600; i++) { const g = 90 + Math.floor(Math.random() * 90); c.fillStyle = `rgba(${g},${g},${g},0.35)`; c.fillRect(0, Math.random() * n, n, 1); }
+});
+
+export type LabScene = {
+  /** stage: 0 hero, 1-4 story steps, 5 after. local: 0-1 progress through the current step's hold. */
+  setStage: (s: number, local?: number) => void;
+  setPrompt: (i: number) => void;
+  setTheme: (theme: LabTheme) => void;
+  setPointer: (x: number, y: number) => void;
+  setOrbit: (yaw: number, pitch: number) => void;
+  setXray: (on: boolean) => void;
+  /** the "inside the robot" tour: the story steps aside and the camera orbits the robot freely */
+  setInspect: (on: boolean) => void;
+  /** fly to one part and light it up; null goes back to the whole robot */
+  inspectPart: (id: HardwareId | null) => void;
+  inspectOrbit: (dYaw: number, dPitch: number) => void;
+  inspectZoom: (factor: number) => void;
+  /** page elements the scene keeps pinned over each part while the tour is open */
+  setPins: (pins: Partial<Record<HardwareId, HTMLElement | null>>) => void;
+  dispose: () => void;
+};
+
+/* One stage: the InMoov robot at the origin with the Mixamo character beside it.
+   Page stages: 0 hero (robot), 1 language (words arriving at its head), 2 model (inside the
+   head), 3 motion (the character), 4 robot (see-through, gears turning), 5 pulled back. */
+export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: string; reducedMotion: boolean; theme: LabTheme; bubble?: HTMLElement | null; room: Omit<GarageData, "font"> }): LabScene {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // The garage's walls are black with the lights on or off, so everything drawn over them uses
+  // the light-on-dark palette; the theme only switches the room's lights (`light` = on).
+  const pal: Palette = THEMES.dark;
+  renderer.setClearColor(0x000000, 0); // the page paints the backdrop behind the canvas
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // every line and bar drawn in the page's text colour, so the theme switch can recolour them
+  const inkMats: (THREE.LineBasicMaterial | THREE.MeshBasicMaterial)[] = [];
+  const ink = <T extends THREE.LineBasicMaterial | THREE.MeshBasicMaterial>(m: T) => { m.color.set(pal.ink); inkMats.push(m); return m; };
+
+  const m4 = new THREE.Matrix4();
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.01, 80);
+  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  key.position.set(3.5, 7, 5.5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -3.6, right: 7.6, top: 3.6, bottom: -3.6, near: 1, far: 26 });
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.02;
+  key.shadow.radius = 5;
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xbfdcf2, 0.7);
+  fill.position.set(-5, 3, 2);
+  scene.add(fill);
+  const rim = new THREE.PointLight(ACCENT, 10, 6);
+  rim.position.set(-1.3, 1.8, -1.3);
+  scene.add(rim);
+
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const v = new THREE.Vector3(), v2 = new THREE.Vector3();
+  const q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  const loader = new GLTFLoader();
+
+  /* ---- the room: the garage's wall, floor, ceiling and everything hung on it (garage.ts) ---- */
+  const garage = buildGarage(scene, loader, { ...opts.room, font: opts.monoFont }, opts.theme === "light");
+  const LAST = 5 + garage.stops.length; // the stage the page ends on: after the story's four come the wall's stops
+  // painted bay markings around the stand
+  const bayMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.75, depthWrite: false });
+  const bay = new THREE.Mesh(new THREE.RingGeometry(1.02, 1.045, 128), bayMat);
+  bay.rotation.x = -Math.PI / 2;
+  bay.position.y = 0.003;
+  scene.add(bay);
+  const ticks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.012, 0.07), bayMat, 48);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    m4.compose(new THREE.Vector3(Math.cos(a) * 1.12, 0.003, Math.sin(a) * 1.12), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, -a + Math.PI / 2, "YXZ")), new THREE.Vector3(1, i % 4 ? 0.5 : 1, 1));
+    ticks.setMatrixAt(i, m4);
+  }
+  scene.add(ticks);
+
+  /* ---- the brain: the motion model's architecture, mounted inside the robot's head ---- */
+  const brain = new THREE.Group();
+  brain.visible = false;
+  let brainHead: THREE.Object3D | null = null;
+  const arch = buildArchitecture(opts.monoFont, ACCENT);
+  arch.setTheme(pal.ink, pal.dim);
+  brain.add(arch.group);
+  const poseVec: number[] = new Array(JOINTS.length * 3).fill(0); // the character's pose, for the decoder's read-out
+  // while the camera is in the head, a dark sheet stands just behind the diagram so the room does not show through it
+  const hush = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0, depthWrite: false }));
+  hush.visible = false;
+  scene.add(hush);
+  const headCenter = new THREE.Vector3(0, 1.74, 0.03); // refined once the robot has loaded
+
+  /* ---- the robot, with gears on its joints and "nerves" from the head to each arm ---- */
+  type Gear = { joint: string; main: THREE.Mesh; pinion: THREE.Mesh; ratio: number; axis: THREE.Vector3; phase: number };
+  const gears: Gear[] = [];
+  const steel = new THREE.MeshStandardMaterial({ color: 0xa9b0b8, roughness: 0.32, metalness: 1, roughnessMap: brushed(), bumpMap: brushed(), bumpScale: 0.15 });
+  const blue = new THREE.MeshPhysicalMaterial({ color: ACCENT, roughness: 0.3, metalness: 0.75, clearcoat: 0.6, clearcoatRoughness: 0.2, emissive: ACCENT, emissiveIntensity: 0.12 });
+  const visor = new THREE.Group();
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x0e2233, roughness: 0.2, metalness: 0.4, transparent: true });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true });
+  const leds: THREE.Mesh[] = [];
+  type Part = { o: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion; off: THREE.Vector3; axis: THREE.Vector3; key: number; order: number; spin: boolean };
+  const parts: Part[] = [];
+  const addPart = (o: THREE.Object3D, reach = 1, spin = true) => {
+    o.updateWorldMatrix(true, true);
+    const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    const radial = new THREE.Vector3(c.x, 0, c.z), len = radial.length();
+    const world = (len > 0.05 ? radial.normalize() : new THREE.Vector3(0, 0, 1)).multiplyScalar((0.3 + len * 1.4) * reach);
+    world.y += (c.y - 1.3) * 0.6 + (rand() - 0.5) * 0.2;
+    world.x += (rand() - 0.5) * 0.3;
+    world.z += (rand() - 0.2) * 0.3;
+    const toParent = o.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
+    parts.push({ o, pos: o.position.clone(), quat: o.quaternion.clone(), off: world.applyQuaternion(toParent), axis: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize(), key: len * 0.9 + Math.abs(c.y - 1.25) * 0.6, order: 0, spin });
+  };
+  const GEAR_SPECS: [string, number, number, [number, number, number]][] = [
+    // joint, main radius, pinion radius, direction from the joint to the pinion (joint frame)
+    ["r_shoulder_lift_joint", 0.055, 0.02, [0.7, 0, 0.7]], ["l_shoulder_lift_joint", 0.055, 0.02, [0.7, 0, 0.7]],
+    ["r_shoulder_out_joint", 0.044, 0.017, [0, 0, 1]], ["l_shoulder_out_joint", 0.044, 0.017, [0, 0, 1]],
+    ["r_elbow_flex_joint", 0.042, 0.016, [0.4, 0, 0.9]], ["l_elbow_flex_joint", 0.042, 0.016, [0.4, 0, 0.9]],
+    ["waist_pan_joint", 0.06, 0.02, [-1, 0, 0]], ["head_pan_joint", 0.03, 0.012, [-1, 0, 0]],
+  ];
+  const NERVE_LINKS = ["head_base_link", "_shoulder_base_link", "_forearm_link", "_hand_link"];
+  let nerveNodes: THREE.Object3D[][] = [];
+  let hardware: Hardware | null = null;
+  const robot = loadRobot(loader, "/models/inmoov.glb", () => pal, (r) => {
+    r.root.updateWorldMatrix(true, true);
+    const printed: THREE.Mesh[] = [];
+    r.model!.traverse((o) => { if ((o as THREE.Mesh).isMesh) printed.push(o as THREE.Mesh); });
+    printed.forEach((m) => addPart(m, m.material === r.mats!.cover ? 1.45 : 1));
+    const head = r.model!.getObjectByName("head_link"), skull = r.model!.getObjectByName("skull_link");
+    if (head && skull) {
+      new THREE.Box3().setFromObject(skull).getCenter(headCenter);
+      brain.position.copy(head.worldToLocal(headCenter.clone()));
+      brain.scale.setScalar(0.032);
+      head.add(brain);
+      brainHead = head;
+    }
+    // The head keeps its own materials so it only turns see-through for the dive inside it.
+    const headRoot = r.model!.getObjectByName("head_tilt_link");
+    if (headRoot && r.mats) {
+      const hc = (r.mats.headCover = r.mats.cover.clone()), hf = (r.mats.headFrame = r.mats.frame.clone());
+      headRoot.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.material = m.material === r.mats!.cover ? hc : m.material === r.mats!.frame ? hf : m.material;
+        if (/_(eye|iris)_link$/.test(o.name)) o.visible = false; // the bare eyeballs read as creepy
+      });
+      // a visor over the eye sockets with two soft LED eyes that blink and follow the cursor
+      const eyeL = r.model!.getObjectByName("l_eyesupport_link"), eyeR = r.model!.getObjectByName("r_eyesupport_link");
+      if (head && eyeL && eyeR) {
+        const a = head.worldToLocal(eyeL.getWorldPosition(new THREE.Vector3())), b = head.worldToLocal(eyeR.getWorldPosition(new THREE.Vector3()));
+        visor.position.copy(a).add(b).multiplyScalar(0.5);
+        visor.position.x += 0.03;
+        const band = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.074, 8, 24), visorMat);
+        band.scale.set(0.5, 1, 1);
+        visor.add(band);
+        const half = a.distanceTo(b) / 2;
+        for (const sgn of [1, -1]) {
+          const led = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), ledMat);
+          led.position.set(0.0095, sgn * half, 0);
+          led.scale.set(0.4, 1, 1.25);
+          visor.add(led);
+          leds.push(led);
+        }
+        head.add(visor);
+        addPart(visor, 1.7);
+      }
+    }
+    for (const [name, R, rp, dir] of GEAR_SPECS) {
+      const j = r.joints[name];
+      if (!j || !j.node.parent) continue;
+      const align = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, j.axis);
+      const main = new THREE.Mesh(gearGeometry(R, Math.round(R * 420), 0.012), steel);
+      main.castShadow = true;
+      main.quaternion.copy(align);
+      j.node.add(main); // turns with the joint
+      const holder = new THREE.Group(); // fixed to the parent link, beside the joint
+      holder.position.copy(j.node.position);
+      holder.quaternion.copy(j.rest);
+      const off = new THREE.Vector3().fromArray(dir);
+      off.addScaledVector(j.axis, -off.dot(j.axis)).normalize().multiplyScalar(R * 0.91 + rp * 0.91);
+      const pinion = new THREE.Mesh(gearGeometry(rp, Math.max(7, Math.round(rp * 420)), 0.014), blue);
+      pinion.position.copy(off);
+      pinion.quaternion.copy(align);
+      holder.add(pinion);
+      j.node.parent.add(holder);
+      pinion.castShadow = true;
+      addPart(main, 0.7);
+      addPart(pinion, 0.55, false);
+      gears.push({ joint: name, main, pinion, ratio: R / rp, axis: Z_AXIS, phase: rand() * 6 });
+    }
+    // build order: centre first, then outward (torso, shoulders, arms, head, hands)
+    [...parts].sort((a, b) => a.key - b.key).forEach((p, i, all) => { p.order = i / (all.length - 1); });
+    nerveNodes = ["l", "r"].map((s) =>
+      NERVE_LINKS.map((n) => r.model!.getObjectByName(n.startsWith("_") ? s + n : n)).filter(Boolean) as THREE.Object3D[]
+    );
+    // the real hardware, shown only in the "inside the robot" tour
+    hardware = buildHardware(scene, r.model!, ACCENT);
+    hardware.groups.forEach((g) => { g.visible = false; });
+  });
+  const robotFig = newFigure(6);
+  scene.add(robot.root);
+  const standMat = new THREE.MeshStandardMaterial({ color: pal.stand, roughness: 0.4, metalness: 0.85, roughnessMap: brushed() });
+  const lathe: [number, number][] = [[0, 0], [0.33, 0], [0.342, 0.012], [0.342, 0.046], [0.326, 0.062], [0.075, 0.066], [0.055, 0.092], [0.036, 0.104], [0, 0.104]];
+  const base = new THREE.Mesh(new THREE.LatheGeometry(lathe.map(([x, y]) => new THREE.Vector2(x, y)), 96), standMat);
+  base.castShadow = base.receiveShadow = true;
+  const bolts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.013, 0.013, 0.012, 6), standMat, 6);
+  for (let i = 0; i < 6; i++) bolts.setMatrixAt(i, m4.makeTranslation(Math.cos(i * 1.0472) * 0.27, 0.069, Math.sin(i * 1.0472) * 0.27));
+  bolts.castShadow = true;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0254, 0.0254, 1.06, 32), new THREE.MeshStandardMaterial({ color: 0xcfd6dd, roughness: 0.18, metalness: 1 }));
+  pole.position.y = 0.6;
+  pole.castShadow = true;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.005, 8, 128), new THREE.MeshBasicMaterial({ color: ACCENT }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.068;
+  scene.add(base, bolts, pole, ring);
+
+  // nerves: head -> neck -> shoulder -> elbow -> hand on each side, plus words -> head
+  const NERVE_PTS = 5, PER_NERVE = 14;
+  const nerveMat = ink(new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthTest: false }));
+  const nerves = [0, 1, 2].map(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(NERVE_PTS * 3), 3));
+    const line = new THREE.Line(geo, nerveMat);
+    line.frustumCulled = false;
+    line.renderOrder = 5;
+    scene.add(line);
+    return { line, pts: Array.from({ length: NERVE_PTS }, () => new THREE.Vector3()), count: NERVE_PTS };
+  });
+  const pulseMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, depthTest: false });
+  const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), pulseMat, PER_NERVE * 3);
+  pulses.frustumCulled = false;
+  pulses.renderOrder = 6;
+  scene.add(pulses);
+  const pulseT = Array.from({ length: PER_NERVE * 3 }, (_, i) => (i % PER_NERVE) / PER_NERVE + rand() * 0.04);
+
+  /* ---- the prompt words, hovering beside the robot's head ---- */
+  const tokenGroup = new THREE.Group();
+  tokenGroup.scale.setScalar(0.024);
+  scene.add(tokenGroup);
+  let tokens: { mesh: THREE.Mesh; base: THREE.Vector3; ph: number }[] = [];
+  let promptIndex = 0;
+  const buildTokens = () => {
+    tokens.forEach(({ mesh }) => {
+      tokenGroup.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.MeshBasicMaterial[]).forEach((m) => { m.map?.dispose(); m.dispose(); });
+    });
+    tokens = [];
+    const p = PROMPTS[promptIndex];
+    const made = p.text.split(" ").map((w, i) => tokenMesh(w, p.hot.includes(i), opts.monoFont, pal));
+    const gap = 0.1, maxW = 2.6;
+    const lines: (typeof made)[] = [[]];
+    let w = 0;
+    made.forEach((t) => {
+      if (w + t.width > maxW && lines[lines.length - 1].length) { lines.push([]); w = 0; }
+      lines[lines.length - 1].push(t);
+      w += t.width + gap;
+    });
+    lines.forEach((line, li) => {
+      const total = line.reduce((s, t) => s + t.width, 0) + gap * (line.length - 1);
+      let x = -total / 2;
+      const y = ((lines.length - 1) / 2 - li) * 0.46;
+      line.forEach((t) => {
+        const base = new THREE.Vector3(x + t.width / 2, y, 0);
+        x += t.width + gap;
+        t.mesh.position.copy(base);
+        t.mesh.scale.setScalar(0.01);
+        tokenGroup.add(t.mesh);
+        tokens.push({ mesh: t.mesh, base, ph: tokens.length * 0.9 });
+      });
+    });
+  };
+  buildTokens();
+  document.fonts?.load(`500 50px ${opts.monoFont}`).then(buildTokens).catch(() => {});
+
+  /* ---- the character, standing beside the robot, with its pose read out as bars ---- */
+  // The character is a projection a few steps to the robot's right, in front of the bare
+  // stretch of wall. It is only there for its own step of the story: it fades in on its pad
+  // of light as the camera arrives and is gone again before the camera is back at the robot,
+  // so the two are never seen together.
+  const HUMAN_X = -3.8;
+  const human = loadHuman(loader, "/models/xbot.glb", () => pal);
+  const humanFig = newFigure(11);
+  human.root.position.set(HUMAN_X, 0, 0);
+  const padPts: THREE.Vector3[] = [];
+  for (const r of [0.35, 0.7, 1.05, 1.4])
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2, b = ((i + 1) / 96) * Math.PI * 2;
+      padPts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r), new THREE.Vector3(Math.cos(b) * r, 0, Math.sin(b) * r));
+    }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    padPts.push(new THREE.Vector3(Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35), new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4));
+  }
+  const padLineMat = new THREE.LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0 });
+  const padFillMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0, depthWrite: false });
+  const pad = new THREE.Group();
+  pad.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(padPts), padLineMat));
+  const padFill = new THREE.Mesh(new THREE.CircleGeometry(1.4, 96), padFillMat);
+  padFill.rotation.x = -Math.PI / 2;
+  pad.add(padFill);
+  pad.position.set(HUMAN_X, 0.006, 0);
+  scene.add(pad);
+  scene.add(human.root);
+  const BARS = 68;
+  const barMat = ink(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55 }));
+  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 1, 0.02), barMat, BARS);
+  bars.position.copy(human.root.position);
+  scene.add(bars);
+  const barH = new Float32Array(BARS).fill(0.06);
+  const trailMat = new THREE.LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.7 });
+  const trails = [0, 1].map(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(48 * 3), 3));
+    const line = new THREE.Line(geo, trailMat);
+    line.frustumCulled = false;
+    scene.add(line);
+    return { line, primed: false };
+  });
+
+  /* ---- camera: one keyframe per page stage, built around the live head position ---- */
+  let stage = 0, local = 1;
+  const pointer = new THREE.Vector2(), pointerEase = new THREE.Vector2();
+  const orbit = new THREE.Vector2(), orbitEase = new THREE.Vector2();
+  const goalP = new THREE.Vector3(), goalT = new THREE.Vector3();
+  const camP = new THREE.Vector3(), camT = new THREE.Vector3();
+  const H = new THREE.Vector3();
+  const keyP = Array.from({ length: LAST + 1 }, () => new THREE.Vector3()), keyT = Array.from({ length: LAST + 1 }, () => new THREE.Vector3());
+  let first = true;
+  /* The tour's camera is an orbit (yaw 0 is straight on, positive toward the robot's left).
+     "return" flies the same orbit back to wherever the story's camera is, so leaving the
+     tour from behind the robot swings round it instead of cutting through it. */
+  type View = { yaw: number; pitch: number; dist: number; target: THREE.Vector3 };
+  const VIEWS: Record<HardwareId | "all", [number, number, number, [number, number, number]]> = {
+    all: [0.5, 0.12, 2.35, [0, 1.3, 0]],
+    boards: [Math.PI - 0.42, 0.14, 1.1, [0, 1.5, -0.06]],
+    breakouts: [Math.PI + 0.5, 0.2, 1.75, [0, 1.5, -0.02]],
+    battery: [Math.PI - 0.32, 0.1, 0.9, [0, 1.38, -0.08]],
+    speaker: [0.42, 0.06, 0.95, [0, 1.25, 0.05]],
+    cameras: [-0.38, 0.03, 0.6, [0, 1.79, 0.05]],
+    servos: [0.5, 0.1, 2.0, [0, 1.36, 0]],
+    actuators: [-0.6, 0.2, 1.25, [-0.12, 1.45, 0]],
+  };
+  const viewGoal: View = { yaw: 0, pitch: 0, dist: 3, target: new THREE.Vector3() };
+  const viewCur: View = { yaw: 0, pitch: 0, dist: 3, target: new THREE.Vector3() };
+  let inspectOn = false, camMode: "story" | "inspect" | "return" = "story", insp = 0, focus: HardwareId | null = null;
+  let hwShown = false, offsetOn = false, tourT = 0;
+  let pins: Partial<Record<HardwareId, HTMLElement | null>> = {};
+  const toOrbit = (P: THREE.Vector3, T: THREE.Vector3, out: View) => {
+    v.subVectors(P, T);
+    out.dist = v.length() || 1;
+    out.yaw = Math.atan2(v.x, v.z);
+    out.pitch = Math.asin(Math.min(1, Math.max(-1, v.y / out.dist)));
+    out.target.copy(T);
+  };
+  const setView = (key: HardwareId | "all") => {
+    const [yaw, pitch, dist, at] = VIEWS[key];
+    viewGoal.yaw = yaw;
+    viewGoal.pitch = pitch;
+    viewGoal.dist = dist * (camera.aspect < 0.9 ? 1.3 : 1); // step back on a phone, where the panel covers the lower part
+    viewGoal.target.set(at[0], at[1], at[2]);
+  };
+  const aimCamera = (dt: number) => {
+    const tall = camera.aspect < 0.9;
+    if (tall) {
+      keyP[0].set(0.5, 1.5, 6.6); keyT[0].set(0, 0.25, 0);
+      keyP[1].set(0.4, 1.6, 8.8); keyT[1].set(0, 0.2, 0);
+      keyP[2].set(H.x, H.y, H.z + 0.42); keyT[2].set(H.x, H.y - 0.04, H.z); // far enough back that the prompt words clear the top bar
+      keyP[3].set(HUMAN_X - 0.5, 0.9, 8.6); keyT[3].set(HUMAN_X, -0.15, 0);
+      keyP[4].set(0.6, 1.5, 3.6); keyT[4].set(0, 0.85, 0);
+      keyP[5].set(2.7, 12, 17); keyT[5].set(2.7, 0, 0);
+    } else {
+      keyP[0].set(-0.2, 1.4, 4.6); keyT[0].set(-1.45, 1.12, 0);
+      keyP[1].set(-0.5, 1.5, 5.7); keyT[1].set(-1.28, 1.22, 0);
+      keyP[2].set(H.x - 0.03, H.y + 0.015, H.z + 0.23); keyT[2].set(H.x - 0.04, H.y, H.z);
+      keyP[3].set(HUMAN_X - 0.3, 1.25, 5.6); keyT[3].set(HUMAN_X - 1.05, 0.98, 0);
+      keyP[4].set(0.6, 1.5, 2.15); keyT[4].set(-0.36, 1.4, 0);
+      keyP[5].set(2.7, 7, 11.5); keyT[5].set(2.7, 0.6, 0);
+    }
+    garage.stops.forEach((stop, n) => { const [p, t] = tall ? stop.tall : stop.wide; keyP[5 + n].fromArray(p); keyT[5 + n].fromArray(t); });
+    keyP[LAST].copy(keyP[LAST - 1]); keyT[LAST].copy(keyT[LAST - 1]);
+    const s = Math.min(LAST, Math.max(0, stage));
+    const i = Math.min(LAST - 1, Math.floor(s));
+    let f = s - i;
+    f = f * f * (3 - 2 * f);
+    goalP.lerpVectors(keyP[i], keyP[i + 1], f);
+    goalT.lerpVectors(keyT[i], keyT[i + 1], f);
+    // drag to orbit about the current target; cursor adds a little parallax
+    const dist = goalP.distanceTo(goalT);
+    v.subVectors(goalP, goalT).applyAxisAngle(v2.set(0, 1, 0), orbitEase.x);
+    v.y += orbitEase.y * dist;
+    goalP.copy(goalT).add(v.setLength(dist));
+    goalP.x += pointerEase.x * 0.07 * dist;
+    goalP.y -= pointerEase.y * 0.04 * dist;
+    if (camMode === "story") {
+      const k = first || opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4.5);
+      camP.lerp(goalP, k);
+      camT.lerp(goalT, k);
+    } else {
+      if (camMode === "return") toOrbit(goalP, goalT, viewGoal);
+      const k = opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4);
+      let turn = viewGoal.yaw - viewCur.yaw;
+      turn -= Math.PI * 2 * Math.round(turn / (Math.PI * 2)); // the short way round
+      viewCur.yaw += turn * k;
+      viewCur.pitch += (viewGoal.pitch - viewCur.pitch) * k;
+      viewCur.dist += (viewGoal.dist - viewCur.dist) * k;
+      viewCur.target.lerp(viewGoal.target, k);
+      camT.copy(viewCur.target);
+      camP.set(Math.sin(viewCur.yaw) * Math.cos(viewCur.pitch), Math.sin(viewCur.pitch), Math.cos(viewCur.yaw) * Math.cos(viewCur.pitch)).multiplyScalar(viewCur.dist).add(camT);
+      if (camMode === "return" && Math.abs(turn) < 0.01 && Math.abs(viewGoal.dist - viewCur.dist) < 0.02 && viewCur.target.distanceTo(viewGoal.target) < 0.02) camMode = "story";
+    }
+    camera.position.copy(camP);
+    camera.lookAt(camT);
+    // the tour's panel covers the left of a wide screen (the bottom of a tall one): slide the picture clear of it
+    if (insp > 0.001) {
+      const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+      if (tall) camera.setViewOffset(w, h, 0, h * 0.2 * insp, w, h); else camera.setViewOffset(w, h, -w * 0.15 * insp, 0, w, h);
+      offsetOn = true;
+    } else if (offsetOn) {
+      camera.clearViewOffset();
+      offsetOn = false;
+    }
+    first = false;
+  };
+
+  const resize = () => {
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  window.addEventListener("resize", resize);
+
+  /* ---- frame loop ---- */
+  const target = newPose();
+  const bump = (x: number, a: number, b: number, edge = 0.35) =>
+    Math.min(1, Math.max(0, (x - a) / edge)) * Math.min(1, Math.max(0, (b - x) / edge));
+  let t = opts.reducedMotion ? 0.55 : 0;
+  let burst = 0, sincePrompt = 99, xrayUser = 0, xray = 0, assembled = 1, shownA = 1;
+  let last = performance.now(), raf = 0;
+  const TRAVEL = 1.5; // seconds for a new prompt to get from the words to the robot's arms
+
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame);
+    // a frame stamp can predate `last` (the frame began before setup finished), so clamp at zero
+    const real = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    const dt = opts.reducedMotion ? 0 : real;
+    const ease = (rate: number) => (opts.reducedMotion ? 1 : 1 - Math.exp(-real * rate));
+    t += dt;
+    sincePrompt += real;
+    burst = Math.max(0, burst - real * 0.9);
+    pointerEase.lerp(pointer, ease(3));
+    orbitEase.lerp(orbit, ease(7));
+    // while the tour is open the scene behaves as it does in the hero: robot whole, nothing else on stage
+    const S = inspectOn ? 0 : stage;
+    insp += ((inspectOn ? 1 : 0) - insp) * ease(5);
+    tourT = inspectOn ? tourT + real : 0;
+    // The cables are drawn for the rest pose, so the robot holds it for as long as they show:
+    // they appear once it has settled, and on the way out they go before it moves again.
+    const resting = inspectOn || insp > 0.12;
+
+    const reach = sincePrompt / TRAVEL;
+    if (reach > 0.55) humanFig.motion = promptIndex;
+    if (reach > 1) robotFig.motion = promptIndex;
+
+
+    // assembly: the robot comes apart as you leave the hero, then builds itself through step 1
+    const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+    const goalA = S < 1 ? 1 - sm((S - 0.12) / 0.75) : S < 1.001 ? sm(local / 0.92) : 1;
+    assembled += (goalA - assembled) * ease(7);
+    if (Math.abs(assembled - shownA) > 1e-4 && parts.length) {
+      shownA = assembled;
+      for (const p of parts) {
+        const e = 1 - sm((assembled - p.order * 0.72) / 0.28);
+        p.o.position.copy(p.pos).addScaledVector(p.off, e);
+        if (p.spin) p.o.quaternion.copy(p.quat).multiply(_q.setFromAxisAngle(p.axis, e * 1.2));
+      }
+    }
+
+    // how see-through the robot is: inside the head, at the gears step, or when asked
+    const dive = bump(S, 1.35, 2.75);
+    xray += (Math.max(inspectOn ? 0 : xrayUser, bump(S, 3.55, 4.6)) - xray) * ease(5);
+    if (robot.mats) {
+      const { cover, frame: frameMat, kinect, headCover, headFrame } = robot.mats;
+      const see = xray > 0.01 || dive > 0.01 || insp > 0.01;
+      for (const m of [cover, frameMat, kinect, headCover, headFrame]) {
+        if (!m) continue;
+        if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
+        m.depthWrite = insp < 0.5 && (m === headCover || m === headFrame ? dive < 0.5 && xrayUser < 0.5 : xray < 0.5 && dive < 0.5);
+      }
+      // body: glassy covers over a solid frame; head: solid until you go inside it.
+      // In the tour everything, frame included, thins to a ghost so the hardware reads through it.
+      cover.opacity = (1 - 0.72 * xray) * (1 - 0.7 * dive) * (1 - 0.87 * insp);
+      frameMat.opacity = (1 - 0.8 * dive) * (1 - 0.74 * insp);
+      kinect.opacity = (1 - 0.6 * xray) * (1 - 0.8 * dive) * (1 - 0.82 * insp);
+      if (headCover) headCover.opacity = (1 - 0.7 * xrayUser * xray) * (1 - 0.94 * dive) * (1 - 0.85 * insp);
+      if (headFrame) headFrame.opacity = (1 - 0.92 * dive) * (1 - 0.72 * insp);
+    }
+    // in the tour the visor and its LED eyes step aside for the cameras behind them
+    visorMat.opacity = (1 - dive) * (1 - 0.88 * insp);
+    ledMat.opacity = (1 - dive) * (1 - insp);
+    if (hardware) {
+      const on = inspectOn ? tourT > (opts.reducedMotion ? 0 : 0.6) : insp > 0.3;
+      if (on !== hwShown) { hwShown = on; hardware.groups.forEach((g) => { g.visible = on; }); }
+      if (on) hardware.glow(focus, insp * (0.2 + 0.07 * Math.sin(t * 1.5)));
+    }
+    visor.visible = dive < 0.98;
+    const blink = (t % 4.3) < 0.13 ? 0.12 : 1;
+    leds.forEach((led, n) => {
+      led.scale.z += (1.25 * blink - led.scale.z) * 0.5;
+      led.position.y = (n ? -1 : 1) * Math.abs(led.position.y);
+      led.position.z = -pointerEase.y * 0.004;
+    });
+    const inside = Math.max(dive, xray);
+    brain.visible = Math.max(dive, xrayUser * xray) > 0.02;
+    // the character only joins once the camera is inside the head, so it never pops in on screen
+    // how present the character is: only around its own step, fading in and out
+    const virtual = inspectOn ? 0 : bump(S, 2.5, 3.6, 0.3);
+    human.root.visible = bars.visible = virtual > 0.01;
+    trails.forEach((tr) => { tr.line.visible = virtual > 0.01; });
+    for (const m of [human.skin, human.accent]) {
+      if (!m) continue;
+      const fading = virtual < 0.995;
+      if (m.transparent !== fading) { m.transparent = fading; m.needsUpdate = true; }
+      m.opacity = virtual;
+    }
+    // the room steps back while you are in the head, with the projection, or touring the hardware
+    garage.update(S - 5, t, Math.max(dive, insp * 0.8, virtual * 0.7));
+    const look = (1 - dive) * (1 - insp);
+
+    for (const fig of [humanFig, robotFig]) {
+      poseFor(resting && fig === robotFig ? REST : fig.motion, t, target);
+      smoothPose(fig, target, ease(fig.follow));
+    }
+    driveHuman(human, humanFig.cur, pointerEase.x * look, pointerEase.y * look);
+    driveRobot(robot, robotFig.cur, pointerEase.x * look, pointerEase.y * look, assembled * assembled);
+
+    // gears: each pinion turns against its joint, at the gear ratio
+    for (const g of gears) {
+      const j = robot.joints[g.joint];
+      const angle = 2 * Math.atan2(_q.copy(j.rest).invert().multiply(j.node.quaternion).dot(_t.set(j.axis.x, j.axis.y, j.axis.z, 0)), _q.w);
+      g.pinion.visible = g.main.visible = (inside > 0.02 || assembled < 0.985) && insp < 0.3 && !(dive > 0.15 && g.joint === "head_pan_joint"); // that one would block the view inside the head
+      g.pinion.quaternion.setFromUnitVectors(Z_AXIS, j.axis).multiply(_t.setFromAxisAngle(Z_AXIS, -angle * g.ratio + g.phase));
+    }
+
+    scene.updateMatrixWorld();
+    if (robot.ready) brain.getWorldPosition(H); else H.copy(headCenter);
+    // the diagram rides in the head but stays upright and square to the room while the head nods and turns
+    if (brainHead) { brain.quaternion.copy(brainHead.getWorldQuaternion(q)).invert(); brain.updateMatrixWorld(true); }
+
+    // the model at work: one generation per prompt, looping. On a tall screen the diagram is
+    // drawn smaller and higher, clear of the card.
+    const tall = camera.aspect < 0.9;
+    if (brain.visible) {
+      arch.group.scale.setScalar(tall ? 0.72 : 0.85);
+      arch.group.position.set(tall ? -0.1 : 0, tall ? 0.9 : 0.05, 0);
+      JOINTS.forEach((j, n) => { const a = humanFig.cur.r[j]; poseVec[n * 3] = a[0]; poseVec[n * 3 + 1] = a[1]; poseVec[n * 3 + 2] = a[2]; });
+      arch.update(sincePrompt, promptIndex, poseVec, opts.reducedMotion);
+    }
+
+    // the words: above the CLIP block they feed, to the upper left of the diagram
+    arch.group.updateMatrixWorld(true);
+    arch.group.localToWorld(v.copy(arch.inlet));
+    tokenGroup.scale.setScalar(tall ? 0.013 : 0.016);
+    tokenGroup.position.set(v.x + (tall ? 0.012 : -0.004), v.y + (tall ? 0.017 : 0.024), v.z + 0.004);
+    const wordsOn = bump(S, 1.6, 2.75, 0.3);
+    tokenGroup.visible = wordsOn > 0.01;
+    tokens.forEach((tk) => {
+      tk.mesh.scale.setScalar(Math.min(wordsOn, tk.mesh.scale.x + real * 5));
+      tk.mesh.position.set(tk.base.x, tk.base.y + Math.sin(t * 1.3 + tk.ph) * 0.035, Math.sin(t * 0.9 + tk.ph * 1.7) * 0.07);
+      tk.mesh.rotation.y = Math.sin(t * 0.7 + tk.ph) * 0.08;
+    });
+
+    // nerves and the pulses that run along them
+    if (nerveNodes.length) {
+      nerveNodes.forEach((chain, n) => {
+        const nv = nerves[n];
+        nv.pts[0].copy(H);
+        chain.forEach((o, i) => o.getWorldPosition(nv.pts[i + 1]));
+        nv.count = chain.length + 1;
+      });
+      nerves[2].pts[0].copy(tokenGroup.position);
+      arch.group.localToWorld(nerves[2].pts[1].copy(arch.inlet)); // the words run down into CLIP
+      nerves[2].count = 2;
+    }
+    const nerveOn = inside;
+    nerveMat.opacity = 0.3 * nerveOn;
+    const pulseSize = 0.0075 * (1 - 0.8 * dive);
+    nerves.forEach((nv, n) => {
+      const arr = (nv.line.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+      for (let i = 0; i < NERVE_PTS; i++) nv.pts[Math.min(i, nv.count - 1)].toArray(arr, i * 3);
+      nv.line.geometry.attributes.position.needsUpdate = true;
+      nv.line.visible = n < 2 ? nerveOn > 0.01 : false;
+      const on = n < 2 ? nerveOn : wordsOn * 0.55;
+      for (let k = 0; k < PER_NERVE; k++) {
+        const id = n * PER_NERVE + k;
+        pulseT[id] = (pulseT[id] + dt * (0.28 + burst * 0.9)) % 1;
+        const u = pulseT[id] * (nv.count - 1), seg = Math.min(nv.count - 2, Math.floor(u));
+        v.lerpVectors(nv.pts[seg], nv.pts[seg + 1], u - seg);
+        const size = nerveNodes.length && on > 0.01 ? pulseSize * on * (0.6 + 0.4 * Math.sin(pulseT[id] * Math.PI)) : 0;
+        m4.compose(v, q.identity(), sc.setScalar(size));
+        pulses.setMatrixAt(id, m4);
+      }
+    });
+    pulses.instanceMatrix.needsUpdate = true;
+
+    // bars: the character's pose read out as a vector; shown with the character
+    const motionOn = virtual;
+    barMat.opacity = 0.55 * motionOn;
+    padLineMat.opacity = 0.5 * motionOn;
+    padFillMat.opacity = 0.07 * motionOn;
+    pad.rotation.y += dt * 0.08;
+    trailMat.opacity = 0.7 * motionOn;
+    for (let i = 0; i < BARS; i++) {
+      const j = humanFig.cur.r[JOINTS[i % JOINTS.length]];
+      const val = Math.abs(j[i % 3] * (0.6 + 0.4 * Math.sin(i * 1.7)) + Math.sin(t * 3 + i) * 0.04);
+      barH[i] += (0.05 + Math.min(1.6, val) * 0.36 - barH[i]) * 0.25;
+      const ang = Math.PI + 0.3 + (i / (BARS - 1)) * (Math.PI - 0.6);
+      m4.compose(v.set(Math.cos(ang) * 1.05, barH[i] / 2, Math.sin(ang) * 1.05), q.identity(), sc.set(1, barH[i], 1));
+      bars.setMatrixAt(i, m4);
+    }
+    bars.instanceMatrix.needsUpdate = true;
+    if (human.ready) {
+      trails.forEach((tr, n) => {
+        human.bones[n ? "haR" : "haL"].bone.getWorldPosition(v);
+        const arr = (tr.line.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+        if (!tr.primed) { for (let i = 0; i < arr.length; i += 3) v.toArray(arr, i); tr.primed = true; }
+        else if (dt > 0) { arr.copyWithin(3, 0, arr.length - 3); v.toArray(arr, 0); }
+        tr.line.geometry.attributes.position.needsUpdate = true;
+      });
+    }
+
+    aimCamera(real);
+    hush.visible = dive > 0.01;
+    if (hush.visible) {
+      (hush.material as THREE.MeshBasicMaterial).opacity = 0.93 * dive;
+      hush.quaternion.copy(camera.quaternion);
+      hush.position.copy(H).addScaledVector(camera.getWorldDirection(v), 0.075);
+    }
+    renderer.render(scene, camera);
+
+    // the tour's numbered pins ride on their parts; one on the far side of the robot hides
+    if (hardware && (insp > 0.01 || hwShown)) {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      for (const id of HARDWARE) {
+        const el = pins[id];
+        if (!el) continue;
+        const a = hardware.anchors[id];
+        a.o.getWorldPosition(v);
+        let seen = inspectOn && insp > 0.6;
+        if (seen && a.normal) seen = v2.copy(a.normal).applyQuaternion(a.o.getWorldQuaternion(q)).dot(_v.subVectors(camera.position, v).normalize()) > 0.1;
+        v.project(camera);
+        el.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px, 0)`;
+        el.classList.toggle("is-hidden", !seen || v.z > 1);
+      }
+    }
+
+    // the "scroll for a brief intro" box rides beside the robot's head in the hero
+    if (opts.bubble) {
+      const show = robot.ready ? 1 - sm(stage / 0.22) : 0;
+      v.set(H.x + 0.17, H.y + 0.13, H.z).project(camera);
+      const bw = opts.bubble.offsetWidth, w = canvas.clientWidth, h = canvas.clientHeight;
+      const x = Math.min(w - bw - 12, Math.max(12, (v.x * 0.5 + 0.5) * w));
+      const y = Math.max(72 + opts.bubble.offsetHeight, (-v.y * 0.5 + 0.5) * h); // clear the header
+      opts.bubble.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translateY(-100%)`;
+      opts.bubble.style.opacity = String(show);
+    }
+  };
+  const onVisibility = () => {
+    cancelAnimationFrame(raf);
+    if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  raf = requestAnimationFrame(frame);
+
+  return {
+    setStage: (s, l = 1) => { stage = s; local = l; },
+    setTheme: (theme) => { garage.setTheme(theme === "light"); },
+    setPrompt: (i) => {
+      if (i === promptIndex) return;
+      promptIndex = i;
+      buildTokens();
+      burst = 1;
+      sincePrompt = 0;
+    },
+    setPointer: (x, y) => pointer.set(x, y),
+    setOrbit: (yaw, pitch) => orbit.set(yaw, pitch),
+    setXray: (on) => { xrayUser = on ? 1 : 0; },
+    setInspect: (on) => {
+      if (on === inspectOn) return;
+      inspectOn = on;
+      focus = null;
+      if (on) {
+        if (camMode === "story") toOrbit(camP, camT, viewCur); // start the orbit from wherever the camera is
+        setView("all");
+        camMode = "inspect";
+      } else camMode = "return";
+    },
+    inspectPart: (id) => { focus = id; setView(id ?? "all"); },
+    inspectOrbit: (dYaw, dPitch) => {
+      viewGoal.yaw += dYaw;
+      viewGoal.pitch = Math.min(1.1, Math.max(-0.3, viewGoal.pitch + dPitch));
+    },
+    inspectZoom: (factor) => { viewGoal.dist = Math.min(4.4, Math.max(0.4, viewGoal.dist * factor)); },
+    setPins: (p) => { pins = p; },
+    dispose: () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVisibility);
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        mats.forEach((mat) => { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); });
+      });
+      scene.environment?.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    },
+  };
+}
