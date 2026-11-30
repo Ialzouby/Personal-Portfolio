@@ -782,15 +782,18 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       keyP[2].set(H.x, H.y, H.z + 0.42); keyT[2].set(H.x, H.y - 0.04, H.z); // far enough back that the prompt words clear the top bar
       keyP[3].set(HUMAN_X - 0.5, 0.9, 8.6); keyT[3].set(HUMAN_X, -0.15, 0);
       keyP[4].set(0.6, 1.5, 3.6); keyT[4].set(0, 0.85, 0);
-      keyP[5].set(2.7, 12, 17); keyT[5].set(2.7, 0, 0);
     } else {
       keyP[0].set(-0.2, 1.4, 4.6); keyT[0].set(-1.45, 1.12, 0);
       keyP[1].set(-0.5, 1.5, 5.7); keyT[1].set(-1.28, 1.22, 0);
       keyP[2].set(H.x - 0.03, H.y + 0.015, H.z + 0.23); keyT[2].set(H.x - 0.04, H.y, H.z);
       keyP[3].set(HUMAN_X - 0.3, 1.25, 5.6); keyT[3].set(HUMAN_X - 1.05, 0.98, 0);
       keyP[4].set(0.6, 1.5, 2.15); keyT[4].set(-0.36, 1.4, 0);
-      keyP[5].set(2.7, 7, 11.5); keyT[5].set(2.7, 0.6, 0);
     }
+    // The build chapter opens on the printer, then moves to the robot as the parts seat.
+    const [benchP, benchT] = tall ? garage.workbench.tall : garage.workbench.wide;
+    const benchWeight = stage < 1 ? 1 : 1 - THREE.MathUtils.smoothstep(local, 0.16, 0.55);
+    keyP[1].lerp(v.fromArray(benchP), benchWeight);
+    keyT[1].lerp(v.fromArray(benchT), benchWeight);
     garage.stops.forEach((stop, n) => { const [p, t] = tall ? stop.tall : stop.wide; keyP[5 + n].fromArray(p); keyT[5 + n].fromArray(t); });
     keyP[LAST].copy(keyP[LAST - 1]); keyT[LAST].copy(keyT[LAST - 1]);
     const s = Math.min(LAST, Math.max(0, stage));
@@ -799,6 +802,20 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     f = f * f * (3 - 2 * f);
     goalP.lerpVectors(keyP[i], keyP[i + 1], f);
     goalT.lerpVectors(keyT[i], keyT[i + 1], f);
+    if (stage >= LAST - 1) {
+      // Turn through the utility wall to the entrance while the closing card stays in view.
+      const turn = THREE.MathUtils.smoothstep(local, 0.06, 0.92);
+      const [endP, endT] = tall ? garage.entrance.tall : garage.entrance.wide;
+      const startOffset = v.subVectors(goalT, goalP);
+      const endOffset = v2.set(endT[0] - endP[0], endT[1] - endP[1], endT[2] - endP[2]);
+      const startYaw = Math.atan2(startOffset.x, startOffset.z);
+      const endYaw = Math.atan2(endOffset.x, endOffset.z);
+      const yaw = startYaw + THREE.MathUtils.euclideanModulo(endYaw - startYaw, Math.PI * 2) * turn;
+      const depth = THREE.MathUtils.lerp(Math.hypot(startOffset.x, startOffset.z), Math.hypot(endOffset.x, endOffset.z), turn);
+      const height = THREE.MathUtils.lerp(startOffset.y, endOffset.y, turn);
+      goalP.lerp(v.set(...endP), turn);
+      goalT.copy(goalP).add(v.set(Math.sin(yaw) * depth, height, Math.cos(yaw) * depth));
+    }
     // drag to orbit about the current target; cursor adds a little parallax
     const dist = goalP.distanceTo(goalT);
     v.subVectors(goalP, goalT).applyAxisAngle(v2.set(0, 1, 0), orbitEase.x);
@@ -823,7 +840,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       camP.set(Math.sin(viewCur.yaw) * Math.cos(viewCur.pitch), Math.sin(viewCur.pitch), Math.cos(viewCur.yaw) * Math.cos(viewCur.pitch)).multiplyScalar(viewCur.dist).add(camT);
       if (camMode === "return" && Math.abs(turn) < 0.01 && Math.abs(viewGoal.dist - viewCur.dist) < 0.02 && viewCur.target.distanceTo(viewGoal.target) < 0.02) camMode = "story";
     }
-    camera.position.copy(camP);
+    garage.cameraBounds.clampPoint(camP, camera.position);
     camera.lookAt(camT);
     // the tour's panel covers the left of a wide screen (the bottom of a tall one): slide the picture clear of it
     if (insp > 0.001) {
@@ -882,7 +899,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
 
     // assembly: the robot comes apart as you leave the hero, then builds itself through step 1
     const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
-    const goalA = S < 1 ? 1 - sm((S - 0.12) / 0.75) : S < 1.001 ? sm(local / 0.92) : 1;
+    const goalA = S < 1 ? 1 - sm((S - 0.12) / 0.75) : S < 1.001 ? sm((local - 0.3) / 0.62) : 1;
     assembled += (goalA - assembled) * ease(7);
     if (Math.abs(assembled - shownA) > 1e-4 && parts.length) {
       shownA = assembled;
@@ -1099,7 +1116,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       sincePrompt = 0;
     },
     setPointer: (x, y) => pointer.set(x, y),
-    setOrbit: (yaw, pitch) => orbit.set(yaw, pitch),
+    setOrbit: (yaw, pitch) => orbit.set(THREE.MathUtils.clamp(yaw, -0.7, 0.7), pitch),
     setXray: (on) => { xrayUser = on ? 1 : 0; },
     setInspect: (on) => {
       if (on === inspectOn) return;

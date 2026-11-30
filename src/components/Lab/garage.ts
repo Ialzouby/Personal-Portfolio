@@ -1,24 +1,7 @@
-/* The garage. A tidied-up version of the real one: black diamond-tread mats on the back
-   wall and the floor, a honeycomb of LED tubes on the ceiling, a timber workbench with a
-   pegboard and a wall screen over it. The portfolio hangs on that wall as real things, and
-   the page scrolls the camera from one to the next:
-
-     0 the tool      playing on the wall screen over the bench
-     1 selected work on the standing display
-     2 research      four papers, framed
-     3 hackathons    a badge on a lanyard for every result, on a hook rail
-     4 photos        a grid of framed prints
-     5 affiliations  stickers on the tool cabinet
-     6 presentations pinned to the whiteboard
-     7 the room, from further back
-
-   The wall to the left of the bench is left bare: the page's introduction sits over it.
-
-   Scene coordinates: metres, y up, the robot at the origin facing +z; the wall stands behind
-   it at z = WALL. The hand tools, drill, lamp, circuit board and tool chest
-   are scanned models from Poly Haven (CC0); everything else is built here. */
+/* The workshop, its display bays, and the camera framing for each exhibit. */
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { buildPrinter } from "./printer";
 
 export type GarageData = {
   papers: { journal: string; title: string; authors: string; status: string }[];
@@ -32,10 +15,12 @@ export type GarageData = {
   font: string;
 };
 type V3 = [number, number, number];
-/** where the camera stands and looks, on a wide screen and on a tall one */
-export type GarageStop = { wide: [V3, V3]; tall: [V3, V3] };
+type GarageStop = { wide: [V3, V3]; tall: [V3, V3] };
 export type Garage = {
   stops: GarageStop[];
+  workbench: GarageStop;
+  entrance: GarageStop;
+  cameraBounds: THREE.Box3;
   /** `time` in seconds. `hush` (0-1) dims the backdrop during close-ups. */
   update: (time: number, hush?: number) => void;
 };
@@ -138,26 +123,40 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     bumps.repeat.set(wide / (PITCH * 4), tall / (PITCH * 4)); bumps.needsUpdate = true;
     return { normalMap: bumps, normalScale: new THREE.Vector2(1, 1), roughness: 0.5, metalness: 0 };
   };
-  const WIDE = 48, MID = 3; // the room is this wide, centred here
-  const wallMat = new THREE.MeshStandardMaterial({ ...plate(WIDE, PANEL_TOP), color: 0x0d0d0f });
-  sheet(WIDE, PANEL_TOP, wallMat, MID, PANEL_TOP / 2, WALL).receiveShadow = true;
-  const paint = new THREE.MeshStandardMaterial({ color: 0xc9cdd2, roughness: 0.95 });
-  sheet(WIDE, CEILING - PANEL_TOP + 2, paint, MID, PANEL_TOP + (CEILING - PANEL_TOP + 2) / 2, WALL - 0.002);
+  const WIDE = 13.2, MID = -0.45, DEEP = 16;
+  const leftX = MID - WIDE / 2, rightX = MID + WIDE / 2, entranceZ = WALL + DEEP;
+  // The research and event displays wrap around the corner beside the project screens.
+  const sideStart = 4.65;
+  const sideWall = add(new THREE.Group(), rightX + WALL, 0, WALL - sideStart);
+  sideWall.rotation.y = -Math.PI / 2;
+  const utilityWall = add(new THREE.Group(), leftX - WALL, 0, entranceZ);
+  utilityWall.rotation.y = Math.PI / 2;
+  const entranceWall = add(new THREE.Group(), 2 * MID, 0, entranceZ + WALL);
+  entranceWall.rotation.y = Math.PI;
+
+  const paint = new THREE.MeshStandardMaterial({ color: 0x9ba4ae, roughness: 0.95 });
+  const upperHeight = CEILING - PANEL_TOP;
   const trim = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5 });
-  box(WIDE, 0.035, 0.02, trim, MID, PANEL_TOP, WALL + 0.01);
-  box(WIDE, 0.09, 0.016, trim, MID, 0.045, WALL + 0.008);
-  const DEEP = 16;
-  const floorFade = drawn(64, 256, (c) => { // the mats run out toward the viewer instead of ending at an edge
-    const g = c.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, "#fff"); g.addColorStop(0.5, "#fff"); g.addColorStop(0.9, "#000"); g.addColorStop(1, "#000");
-    c.fillStyle = g; c.fillRect(0, 0, 64, 256);
-  });
-  const floorMat = new THREE.MeshStandardMaterial({ ...plate(WIDE, DEEP), color: 0x111113, alphaMap: floorFade, transparent: true, depthWrite: false });
+  const cladWall = (span: number, center: number, wall: THREE.Object3D) => {
+    const panel = new THREE.MeshStandardMaterial({ ...plate(span, PANEL_TOP), color: 0x0d0d0f });
+    sheet(span, PANEL_TOP, panel, center, PANEL_TOP / 2, WALL, wall).receiveShadow = true;
+    sheet(span, upperHeight, paint, center, PANEL_TOP + upperHeight / 2, WALL, wall);
+    box(span, 0.035, 0.02, trim, center, PANEL_TOP, WALL + 0.01, wall);
+    box(span, 0.09, 0.016, trim, center, 0.045, WALL + 0.008, wall);
+  };
+  cladWall(WIDE, MID, room);
+  cladWall(DEEP, sideStart + DEEP / 2, sideWall);
+  cladWall(DEEP, DEEP / 2, utilityWall);
+  cladWall(WIDE, MID, entranceWall);
+  const cameraBounds = new THREE.Box3(
+    new THREE.Vector3(leftX + 0.12, 0.12, WALL + 0.12),
+    new THREE.Vector3(rightX - 0.12, CEILING - 0.12, entranceZ - 0.12),
+  );
+  const floorMat = new THREE.MeshStandardMaterial({ ...plate(WIDE, DEEP), color: 0x15181b, roughness: 0.78 });
   const floor = sheet(WIDE, DEEP, floorMat, MID, 0, WALL + DEEP / 2);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  floor.renderOrder = -1;
-  const ceiling = sheet(WIDE, DEEP, paint, MID, CEILING, WALL + DEEP / 2); // as deep as the floor, so its front edge is never in view
+  const ceiling = sheet(WIDE, DEEP, paint, MID, CEILING, WALL + DEEP / 2);
   ceiling.rotation.x = Math.PI / 2;
   // the lights: LED tubes laid out as a honeycomb, as on the real ceiling
   const tube = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -166,7 +165,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   {
     const S = 0.62, edges = new Map<string, [number, number, number, number]>();
     for (let row = 0; row < 3; row++)
-      for (let col = -9; col <= 20; col++) {
+      for (let col = -5; col <= 4; col++) {
         const cx = col * S * Math.sqrt(3) + (row % 2 ? (S * Math.sqrt(3)) / 2 : 0), cz = WALL + 1.05 + row * S * 1.5;
         for (let k = 0; k < 6; k++) {
           const a = (Math.PI / 3) * k + Math.PI / 6, b = a + Math.PI / 3;
@@ -206,14 +205,121 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     map: drawn(128, 128, (c) => { const g = c.createRadialGradient(64, 64, 26, 64, 64, 64); g.addColorStop(0, "#fff"); g.addColorStop(1, "#000"); c.fillStyle = g; c.fillRect(0, 0, 128, 128); }),
   });
   shade.alphaMap = shade.map; shade.map = null;
-  const shadow = (w: number, h: number, x: number, y: number) => { const m = sheet(w * 1.5, h * 1.5, shade, x + 0.012, y - 0.03, WALL + 0.004); m.renderOrder = -1; return m; };
+  const shadow = (w: number, h: number, x: number, y: number) => { const m = sheet(w * 1.5, h * 1.5, shade, x + 0.012, y - 0.03, WALL + 0.004, sideWall); m.renderOrder = -1; return m; };
   /* where something stands on the floor */
-  const ground = (w: number, d: number, x: number, z: number, strength = 0.7) => {
-    const m = sheet(w * 1.35, d * 1.6, shade.clone(), x, 0.004, z);
+  const ground = (w: number, d: number, x: number, z: number, strength = 0.7, parent: THREE.Object3D = room) => {
+    const m = sheet(w * 1.35, d * 1.6, shade.clone(), x, 0.004, z, parent);
     (m.material as THREE.MeshBasicMaterial).opacity = strength;
     m.rotation.x = -Math.PI / 2;
     return m;
   };
+
+  /* ---------- utility storage and the personnel door ---------- */
+  const cabinetPaint = lit({ color: 0x3a464d, roughness: 0.66, metalness: 0.35 });
+  const doorPaint = lit({ color: 0x4a565f, roughness: 0.65 });
+  const galvanized = lit({ color: 0x737f89, roughness: 0.5, metalness: 0.32 });
+  const serviceDoor = add(new THREE.Group(), 0.84, 0, WALL + 0.045, utilityWall);
+  box(0.92, 2.12, 0.07, steel, 0, 1.06, 0, serviceDoor);
+  box(0.81, 2.04, 0.05, doorPaint, 0, 1.045, 0.034, serviceDoor);
+  box(0.77, 0.16, 0.005, alu, 0, 0.13, 0.062, serviceDoor);
+  box(0.43, 0.31, 0.015, frameMat, 0, 1.62, 0.063, serviceDoor);
+  box(0.36, 0.24, 0.008, glow({ color: 0x718593 }), 0, 1.62, 0.076, serviceDoor);
+  box(0.032, 0.1, 0.015, alu, 0.34, 0.99, 0.066, serviceDoor);
+  rod(0.009, 0.105, alu, 0.297, 1.006, 0.096, "x", serviceDoor);
+
+  const shelf = add(new THREE.Group(), 2.73, 0, WALL + 0.26, utilityWall);
+  ground(1.98, 0.48, 2.73, WALL + 0.26, 0.65, utilityWall);
+  for (const x of [-0.94, 0.94]) {
+    for (const z of [-0.205, 0.205]) box(0.044, 2.06, 0.044, cabinetPaint, x, 1.03, z, shelf);
+  }
+  for (const y of [0.32, 0.89, 1.45, 2.02]) {
+    box(1.92, 0.04, 0.46, pine, 0, y, 0, shelf);
+    box(1.95, 0.047, 0.035, cabinetPaint, 0, y - 0.019, 0.222, shelf);
+  }
+  const bins = [0x344f63, 0x637580, 0x2e4146].map((color) => lit({ color, roughness: 0.79 }));
+  for (const [row, y] of [0.34, 0.91, 1.47].entries()) {
+    for (let i = 0; i < 3; i++) {
+      const x = (i - 1) * 0.56;
+      const bin = bins[(row + i) % bins.length];
+      box(0.48, 0.24, 0.35, bin, x, y + 0.12, 0.01, shelf);
+      box(0.5, 0.028, 0.37, bin, x, y + 0.247, 0.01, shelf);
+      box(0.16, 0.035, 0.006, frameMat, x, y + 0.17, 0.187, shelf);
+      box(0.096, 0.028, 0.003, alu, x, y + 0.075, 0.187, shelf);
+    }
+  }
+
+  const lockup = add(new THREE.Group(), 10.03, 0, WALL + 0.035, utilityWall);
+  box(1.91, 0.59, 0.31, cabinetPaint, 0, 1.88, 0.154, lockup);
+  for (const x of [-0.645, 0, 0.645]) {
+    box(0.613, 0.534, 0.039, doorPaint, x, 1.88, 0.315, lockup);
+    box(0.18, 0.078, 0.004, galvanized, x, 2.026, 0.337, lockup);
+    for (const y of [2.006, 2.026, 2.046]) box(0.139, 0.006, 0.003, trim, x, y, 0.34, lockup);
+    box(0.019, 0.12, 0.026, alu, x + 0.249, 1.885, 0.344, lockup);
+  }
+  box(1.5, 0.017, 0.046, glow({ color: 0xc2d6e1 }), 0, 1.576, 0.215, lockup);
+
+  const cart = add(new THREE.Group(), 9.92, 0, WALL + 0.51, utilityWall);
+  ground(1.05, 0.52, 9.92, WALL + 0.51, 0.62, utilityWall);
+  box(1.02, 0.034, 0.49, cabinetPaint, 0, 0.25, 0, cart);
+  box(1.04, 0.05, 0.51, pine, 0, 0.862, 0, cart);
+  for (const x of [-0.46, 0.46]) {
+    for (const z of [-0.193, 0.193]) {
+      box(0.039, 0.71, 0.039, cabinetPaint, x, 0.478, z, cart);
+      rod(0.057, 0.039, trim, x, 0.066, z, "x", cart);
+    }
+  }
+  box(0.53, 0.19, 0.31, bins[0], 0.13, 0.36, 0.02, cart);
+  box(0.56, 0.025, 0.33, bins[0], 0.13, 0.456, 0.02, cart);
+  const toolCase = lit({ color: 0x9f6137, roughness: 0.72 });
+  box(0.34, 0.12, 0.24, toolCase, -0.23, 0.949, 0.025, cart);
+  box(0.34, 0.008, 0.007, trim, -0.23, 0.967, 0.148, cart);
+  for (const x of [-0.336, -0.124]) box(0.023, 0.038, 0.012, alu, x, 0.967, 0.157, cart);
+  box(0.15, 0.03, 0.021, trim, -0.23, 0.941, 0.155, cart);
+
+  const utilities = add(new THREE.Group(), 11.4, 0, WALL + 0.048, utilityWall);
+  box(0.34, 0.52, 0.075, galvanized, 0, 1.64, 0, utilities);
+  box(0.27, 0.36, 0.01, cabinetPaint, 0, 1.63, 0.041, utilities);
+  box(0.075, 0.012, 0.009, alu, 0.073, 1.67, 0.05, utilities);
+  rod(0.009, 0.89, alu, 0.015, 2.33, 0, "y", utilities);
+  box(0.078, 0.12, 0.046, alu, 0.1, 0.44, 0, utilities);
+  for (const y of [0.411, 0.469]) box(0.033, 0.039, 0.007, trim, 0.1, y, 0.025, utilities);
+
+  const cable = lit({ color: 0xb46d37, roughness: 0.79 });
+  box(0.035, 0.09, 0.11, steel, 0.67, 1.53, 0.04, utilities);
+  for (let turn = 0; turn < 3; turn++) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.151 + turn * 0.011, 0.009, 8, 36), cable);
+    add(loop, 0.67, 1.36, 0.059 + turn * 0.014, utilities);
+  }
+  box(0.15, 0.035, 0.038, trim, 0.81, 1.27, 0.083, utilities);
+
+  /* ---------- sectional garage door and opener ---------- */
+  const overhead = add(new THREE.Group(), 2.82, 0, WALL + 0.028, entranceWall);
+  const doorWidth = 3.72, sectionHeight = 0.484, doorHeight = 5 * sectionHeight;
+  const glazing = glow({ color: 0x90acbc });
+  box(doorWidth + 0.19, doorHeight + 0.1, 0.05, frameMat, 0, doorHeight / 2, 0, overhead);
+  for (let section = 0; section < 5; section++) {
+    const y = sectionHeight * (section + 0.5);
+    box(doorWidth, sectionHeight - 0.013, 0.047, doorPaint, 0, y, 0.039, overhead);
+    box(doorWidth - 0.08, 0.027, 0.02, galvanized, 0, y - 0.172, 0.071, overhead);
+    if (section === 4) {
+      for (const x of [-1.28, -0.43, 0.43, 1.28]) {
+        box(0.69, 0.23, 0.023, frameMat, x, y + 0.027, 0.075, overhead);
+        box(0.62, 0.164, 0.01, glazing, x, y + 0.027, 0.092, overhead);
+        box(0.014, 0.164, 0.009, galvanized, x, y + 0.027, 0.099, overhead);
+      }
+    }
+  }
+  for (const x of [-1.93, 1.93]) {
+    box(0.055, doorHeight + 0.19, 0.075, galvanized, x, doorHeight / 2 + 0.095, 0.107, overhead);
+    box(0.055, 0.055, 1.28, galvanized, x, doorHeight + 0.18, 0.725, overhead);
+    box(0.042, 0.29, 0.042, steel, x, 2.85, 1.3, overhead);
+  }
+  box(3.8, 0.054, 0.075, galvanized, 0, doorHeight + 0.125, 0.105, overhead);
+  box(0.035, 0.035, 1.19, galvanized, 0, 2.65, 0.69, overhead);
+  box(0.31, 0.16, 0.22, cabinetPaint, 0, 2.715, 1.27, overhead);
+  box(0.18, 0.012, 0.092, glow({ color: 0xb6bbc0 }), 0, 2.63, 1.27, overhead);
+  box(0.22, 0.034, 0.031, steel, 0, 0.22, 0.086, overhead);
+
   /* the light a screen throws on the wall round it */
   const spill = (w: number, h: number, x: number, y: number, z: number, parent: THREE.Object3D = room) => {
     const m = glow({ color: 0x6fa9d8, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -223,7 +329,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   /* a picture in a slim black frame with a white mount, behind glass */
   const framed = (w: number, h: number, mount: number, picture: THREE.Material, x: number, y: number) => {
     shadow(w, h, x, y);
-    const g = add(new THREE.Group(), x, y, WALL + 0.012);
+    const g = add(new THREE.Group(), x, y, WALL + 0.012, sideWall);
     const bar = 0.018, deep = 0.028;
     for (const [bw, bh, bx, by] of [[w + bar * 2, bar, 0, h / 2 + bar / 2], [w + bar * 2, bar, 0, -h / 2 - bar / 2], [bar, h, -w / 2 - bar / 2, 0], [bar, h, w / 2 + bar / 2, 0]])
       box(bw, bh, deep, frameMat, bx, by, deep / 2, g).receiveShadow = false;
@@ -234,7 +340,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   };
 
   /* ---------- research: four papers, framed ---------- */
-  const Z0: V3 = [5.05, 1.64, 0];
+  const papersAt: V3 = [6.1, 1.64, WALL];
   data.papers.forEach((p, i) => {
     const tex = drawn(600, 800, (c) => {
       c.fillStyle = "#ffffff"; c.fillRect(0, 0, 600, 800);
@@ -247,19 +353,19 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       const label = p.status.toUpperCase(), w = c.measureText(label).width + 34;
       c.strokeRect(44, 700, w, 48); c.fillStyle = "#1b6aa0"; c.fillText(label, 61, 732);
     });
-    framed(0.47, 0.62, 0.032, glow({ map: tex }), Z0[0] + (i - 1.5) * 0.59, Z0[1]);
+    framed(0.47, 0.62, 0.032, glow({ map: tex }), papersAt[0] + (i - 1.5) * 0.59, papersAt[1]);
   });
 
   /* ---------- hackathons: a badge on a lanyard for each result ---------- */
-  const Z1: V3 = [7.5, 1.62, 0];
+  const awardsAt: V3 = [12.65, 1.62, WALL];
   {
     const railY = 2.04, z = WALL + 0.05;
-    box(2.06, 0.03, 0.02, steel, Z1[0], railY, WALL + 0.012);
+    box(2.06, 0.03, 0.02, steel, awardsAt[0], railY, WALL + 0.012, sideWall);
     const strap = lit({ color: ACCENT, roughness: 0.8, side: THREE.DoubleSide });
     data.badges.forEach((b, i) => {
-      const x = Z1[0] + (i - (data.badges.length - 1) / 2) * 0.335, first = b.place === "1st";
-      rod(0.006, 0.07, alu, x, railY, z - 0.012, "z");
-      const hang = add(new THREE.Group(), x, railY, z);
+      const x = awardsAt[0] + (i - (data.badges.length - 1) / 2) * 0.335, first = b.place === "1st";
+      rod(0.006, 0.07, alu, x, railY, z - 0.012, "z", sideWall);
+      const hang = add(new THREE.Group(), x, railY, z, sideWall);
       hang.rotation.z = [0.02, -0.03, 0.012, -0.015, 0.03, -0.02][i % 6];
       // the lanyard: two straps coming together at the clip
       for (const s of [-1, 1]) { const st = sheet(0.014, 0.44, strap, s * 0.02, -0.215, 0, hang); st.rotation.z = s * 0.09; }
@@ -283,7 +389,11 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   }
 
   /* ---------- the bench: timber frame, plywood top, pegboard above ---------- */
-  const BENCH = { x: -0.25, w: 3.1, d: 0.72, h: 0.92 }, benchZ = WALL + BENCH.d / 2 + 0.03, topY = BENCH.h;
+  const BENCH = { x: -2.35, w: 3.1, d: 0.72, h: 0.92 }, benchZ = WALL + BENCH.d / 2 + 0.03, topY = BENCH.h;
+  const printer = buildPrinter();
+  const printerX = BENCH.x - 0.92;
+  printer.group.rotation.y = 0.06;
+  add(printer.group, printerX, topY, benchZ - 0.035, room);
   {
     const ply = textures.load("/images/lab-room/plywood_diffuse.jpg");
     ply.colorSpace = THREE.SRGBColorSpace; ply.wrapS = ply.wrapT = THREE.RepeatWrapping; ply.repeat.set(3, 0.75); ply.anisotropy = 8;
@@ -312,20 +422,33 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       core.rotation.z = Math.PI / 2; core.castShadow = true;
       for (const s of [-1, 1]) { const f = add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.004, 40), lit({ color: 0x202327, roughness: 0.4, transparent: true, opacity: 0.85 })), s * 0.034, 0, 0, spool); f.rotation.z = Math.PI / 2; }
     });
-    // a 3D printer: enclosed, glass door, blue plate, spool box on top
-    const printer = add(new THREE.Group(), BENCH.x - 1.12, topY, benchZ - 0.05);
-    const shell = lit({ color: 0x24272c, roughness: 0.5, metalness: 0.3 }), smoked = new THREE.MeshPhysicalMaterial({ color: 0x0c1014, roughness: 0.08, transparent: true, opacity: 0.55 });
-    for (const [w, h, d, x, y, z] of [[0.4, 0.03, 0.4, 0, 0.015, 0], [0.4, 0.03, 0.4, 0, 0.445, 0], [0.03, 0.4, 0.4, -0.185, 0.23, 0], [0.03, 0.4, 0.4, 0.185, 0.23, 0], [0.4, 0.4, 0.02, 0, 0.23, -0.19]]) box(w, h, d, shell, x, y, z, printer);
-    sheet(0.34, 0.4, smoked, 0, 0.23, 0.2, printer);
-    box(0.26, 0.008, 0.26, lit({ color: 0x2f7fd0, roughness: 0.6 }), 0, 0.12, 0, printer);
-    box(0.3, 0.02, 0.03, alu, 0, 0.36, 0.02, printer); box(0.05, 0.05, 0.05, shell, 0.04, 0.335, 0.02, printer);
-    box(0.38, 0.19, 0.3, lit({ color: 0x30343a, roughness: 0.45 }), 0, 0.56, -0.03, printer);
-    sheet(0.34, 0.13, smoked, 0, 0.57, 0.122, printer);
-    [0xf2a93b, 0xf2f3f1, 0x4b9cd3, 0x15171a].forEach((color, i) => { const s = add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 32), lit({ color, roughness: 0.5 })), -0.126 + i * 0.084, 0.57, -0.03, printer); s.rotation.z = Math.PI / 2; });
+    // A clean electronics surface, with a parts tray and fasteners within reach.
+    const cuttingMat = lit({ color: 0x254749, roughness: 0.93 });
+    const tray = lit({ color: 0x303944, roughness: 0.65 });
+    const matX = BENCH.x + 0.26;
+    box(0.69, 0.006, 0.43, cuttingMat, matX, topY + 0.003, benchZ + 0.1);
+    const matGrid = drawn(640, 400, (c) => {
+      c.strokeStyle = "rgba(210, 237, 232, .21)";
+      c.lineWidth = 1;
+      for (let x = 0; x <= 640; x += 20) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 400); c.stroke(); }
+      for (let y = 0; y <= 400; y += 20) { c.beginPath(); c.moveTo(0, y); c.lineTo(640, y); c.stroke(); }
+    });
+    const grid = sheet(0.68, 0.42, new THREE.MeshBasicMaterial({ map: matGrid, transparent: true, depthWrite: false }), matX, topY + 0.0065, benchZ + 0.1);
+    grid.rotation.x = -Math.PI / 2;
+    const trayX = BENCH.x + 1.04;
+    box(0.25, 0.012, 0.18, tray, trayX, topY + 0.006, benchZ + 0.11);
+    for (const side of [-1, 1]) {
+      box(0.25, 0.022, 0.012, tray, trayX, topY + 0.016, benchZ + 0.11 + side * 0.084);
+      box(0.012, 0.022, 0.16, tray, trayX + side * 0.119, topY + 0.016, benchZ + 0.11);
+    }
+    for (let i = 0; i < 5; i++) {
+      const screw = rod(0.007, 0.04, alu, trayX - 0.08 + i * 0.035, topY + 0.017, benchZ + 0.08, "z");
+      screw.rotation.y = i * 0.12;
+    }
     // the pegboard, with hand tools on it
     const pegs = drawn(64, 64, (c) => { c.fillStyle = "#ffffff"; c.fillRect(0, 0, 64, 64); c.fillStyle = "#3a3a3a"; c.beginPath(); c.arc(32, 32, 6.5, 0, 7); c.fill(); });
     pegs.wrapS = pegs.wrapT = THREE.RepeatWrapping; pegs.repeat.set(58, 32);
-    box(1.46, 0.8, 0.014, lit({ color: 0x1b1d21, roughness: 0.5, metalness: 0.4, map: pegs }), BENCH.x - 0.72, 1.62, WALL + 0.022);
+    box(1.46, 0.8, 0.014, lit({ color: 0x1b1d21, roughness: 0.5, metalness: 0.4, map: pegs }), BENCH.x + 0.47, 1.65, WALL + 0.022);
   }
   /* Scanned models. `hang` stands a tool up against the pegboard whatever way round its file
      has it: longest side vertical, thinnest side toward the wall. */
@@ -347,32 +470,32 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     o.position.copy(centre).applyQuaternion(turn).negate();
     pivot.add(o);
   });
-  const stand = (name: string, x: number, y: number, z: number, turn = 0, done?: (o: THREE.Object3D) => void) => load(name, (o, size, centre) => {
-    const pivot = add(new THREE.Group(), x, y, z);
+  const stand = (name: string, x: number, y: number, z: number, turn = 0, done?: (o: THREE.Object3D) => void, parent: THREE.Object3D = room) => load(name, (o, size, centre) => {
+    const pivot = add(new THREE.Group(), x, y, z, parent);
     pivot.rotation.y = turn;
     o.position.set(-centre.x, -(centre.y - size.y / 2), -centre.z);
     pivot.add(o);
     done?.(pivot);
   });
-  hang("combination_wrench", BENCH.x - 1.28, 1.72);
-  hang("ratchet_wrench", BENCH.x - 1.12, 1.76, 0, true);
-  hang("pliers", BENCH.x - 0.94, 1.8, 0, true);
-  hang("tongue_groove_pliers", BENCH.x - 0.76, 1.76, 0, true);
-  hang("screwdrivers_02", BENCH.x - 0.52, 1.74);
-  hang("measuring_tape_01", BENCH.x - 0.2, 1.84, 0.05);
-  stand("Drill_01", BENCH.x - 0.46, topY, benchZ + 0.08, 0.5);
-  stand("circuit_board", BENCH.x - 0.02, topY, benchZ + 0.05, -0.25, (p) => p.scale.setScalar(0.8));
-  stand("desk_lamp_arm_01", BENCH.x - 0.72, topY, benchZ - 0.22, 2.3, (p) => p.scale.setScalar(0.52));
+  hang("combination_wrench", BENCH.x - 0.1, 1.72);
+  hang("ratchet_wrench", BENCH.x + 0.08, 1.76, 0, true);
+  hang("pliers", BENCH.x + 0.26, 1.8, 0, true);
+  hang("tongue_groove_pliers", BENCH.x + 0.44, 1.76, 0, true);
+  hang("screwdrivers_02", BENCH.x + 0.68, 1.74);
+  hang("measuring_tape_01", BENCH.x + 1, 1.84, 0.05);
+  stand("Drill_01", BENCH.x + 0.91, topY, benchZ + 0.08, 0.5);
+  stand("circuit_board", BENCH.x + 0.26, topY, benchZ + 0.05, -0.25, (p) => p.scale.setScalar(0.8));
+  stand("desk_lamp_arm_01", BENCH.x - 0.42, topY, benchZ - 0.22, 2.3, (p) => p.scale.setScalar(0.52));
 
   /* ---------- the tool, on the wall screen over the bench ---------- */
-  const Z2: V3 = [0.85, 1.74, 0];
+  const screenAt: V3 = [1.98, 1.67, WALL];
   const screenMat = glow({ color: 0x15181c });
   {
     const W = 1.24, H = 0.7;
-    spill(W, H, Z2[0], Z2[1], WALL + 0.006);
-    box(W + 0.03, H + 0.03, 0.035, steel, Z2[0], Z2[1], WALL + 0.045);
-    sheet(W, H, screenMat, Z2[0], Z2[1], WALL + 0.064);
-    sheet(W, H, glass, Z2[0], Z2[1], WALL + 0.066);
+    spill(W, H, screenAt[0], screenAt[1], WALL + 0.006);
+    box(W + 0.03, H + 0.03, 0.035, steel, screenAt[0], screenAt[1], WALL + 0.045);
+    sheet(W, H, screenMat, screenAt[0], screenAt[1], WALL + 0.064);
+    sheet(W, H, glass, screenAt[0], screenAt[1], WALL + 0.066);
     image(data.screen, (t) => {
       const img = t.image as { width: number; height: number };
       t.wrapT = THREE.ClampToEdgeWrapping;
@@ -383,12 +506,12 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   }
 
   /* ---------- selected work, on the standing display ---------- */
-  const Z3: V3 = [2.55, 1.02, 0];
+  const projectsAt: V3 = [3.78, 1.02, WALL + 0.42];
   const slideMat = glow({ color: 0x15181c }), slides: THREE.Texture[] = [], captions: THREE.Texture[] = [];
   const captionMat = glow({ transparent: true });
   {
-    ground(0.7, 0.5, Z3[0], WALL + 0.44);
-    const k = add(new THREE.Group(), Z3[0], 0, WALL + 0.42);
+    ground(0.7, 0.5, projectsAt[0], WALL + 0.44);
+    const k = add(new THREE.Group(), projectsAt[0], 0, WALL + 0.42);
     k.rotation.y = -0.12;
     const white = lit({ color: 0xeef1f3, roughness: 0.35 });
     box(0.66, 0.03, 0.42, white, 0, 0.015, 0, k);
@@ -405,18 +528,18 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   }
 
   /* ---------- photos: a grid of framed prints ---------- */
-  const Z4: V3 = [9.85, 1.64, 0];
+  const photosAt: V3 = [15.1, 1.64, WALL];
   data.photos.slice(0, 8).forEach((src, i) => {
     const pic = glow({ color: 0x2a2e33 });
     image(src, (t) => { cover(t, 1); pic.map = t; pic.needsUpdate = true; rebase(pic, 0xffffff); });
-    framed(0.4, 0.4, 0.035, pic, Z4[0] + ((i % 4) - 1.5) * 0.48, Z4[1] + (i < 4 ? 0.24 : -0.24));
+    framed(0.4, 0.4, 0.035, pic, photosAt[0] + ((i % 4) - 1.5) * 0.48, photosAt[1] + (i < 4 ? 0.24 : -0.24));
   });
 
   /* ---------- affiliations: stickers on the tool cabinet ---------- */
-  const Z5: V3 = [11.85, 0.98, 0];
+  const cabinetAt: V3 = [10.45, 0.98, WALL + 0.32];
   {
-    ground(1.05, 0.56, Z5[0], WALL + 0.32);
-    const cab = add(new THREE.Group(), Z5[0], 0, WALL + 0.3);
+    ground(1.05, 0.56, cabinetAt[0], WALL + 0.32, 0.7, sideWall);
+    const cab = add(new THREE.Group(), cabinetAt[0], 0, WALL + 0.3, sideWall);
     const body = lit({ color: 0x17191c, roughness: 0.4, metalness: 0.55 });
     box(1.0, 0.86, 0.5, body, 0, 0.5, 0, cab);
     box(1.02, 0.03, 0.52, lit({ color: 0x2a2d32, roughness: 0.6 }), 0, 0.945, 0, cab);
@@ -443,14 +566,14 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       const st = sheet(0.2, 0.119, m, ((i % 4) - 1.5) * 0.228, i < 4 ? 0.775 : 0.56, 0.2635, cab);
       st.rotation.z = [0.03, -0.02, 0.015, -0.035, -0.02, 0.03, -0.012, 0.02][i];
     });
-    stand("metal_tool_chest", Z5[0], 0.96, WALL + 0.3, 0);
+    stand("metal_tool_chest", cabinetAt[0], 0.96, WALL + 0.3, 0, undefined, sideWall);
   }
 
   /* ---------- presentations, pinned to the whiteboard ---------- */
-  const Z6: V3 = [13.65, 1.56, 0];
+  const talksAt: V3 = [8.65, 1.56, WALL];
   {
-    const W = 1.66, H = 0.62, b = add(new THREE.Group(), Z6[0], Z6[1], WALL + 0.02);
-    shadow(W, H, Z6[0], Z6[1]);
+    const W = 1.66, H = 0.62, b = add(new THREE.Group(), talksAt[0], talksAt[1], WALL + 0.02, sideWall);
+    shadow(W, H, talksAt[0], talksAt[1]);
     box(W + 0.05, H + 0.05, 0.02, alu, 0, 0, 0, b);
     sheet(W, H, lit({ color: 0xf7f8f9, roughness: 0.22 }), 0, 0, 0.011, b);
     box(W * 0.6, 0.02, 0.06, alu, 0, -H / 2 - 0.02, 0.03, b);
@@ -467,26 +590,41 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     });
   }
 
-  /* ---------- a lamp over each display ---------- */
-  /* how wide and tall each display is, so the camera can stand far enough back to fit it:
-     beside the card on a wide screen (the card takes the left third), above it on a tall one */
-  const zones = ([[Z2, 1.3, 0.75], [Z3, 0.7, 1.8], [Z0, 2.3, 0.7], [Z1, 2.0, 1.05], [Z4, 1.9, 0.95], [Z5, 1.05, 1.5], [Z6, 1.7, 0.7]] as [V3, number, number][]).map(([at, span, rise]) => ({
-    at,
-    d: Math.max(2.3, (span + 0.25) / 0.655, (rise + 0.55) / 0.65),
-    dTall: Math.max(span / 0.27, rise / 0.22), // on a phone the display gets the top third; the card has the rest
-  }));
-  const lamps = zones.map(({ at }) => {
+  // The camera stops follow the existing page order. Each shot is framed in wall-local coordinates.
+  const exhibits = [
+    { target: screenAt, width: 1.52, height: 0.92, parent: room },
+    { target: projectsAt, width: 0.88, height: 1.95, parent: room },
+    { target: papersAt, width: 2.42, height: 0.86, parent: sideWall },
+    { target: awardsAt, width: 2.22, height: 1.1, parent: sideWall },
+    { target: photosAt, width: 2.1, height: 1.12, parent: sideWall },
+    { target: cabinetAt, width: 1.36, height: 1.4, parent: sideWall },
+    { target: talksAt, width: 1.9, height: 0.85, parent: sideWall },
+  ];
+  const lamps = [{ target: [printerX, topY + 0.29, benchZ] as V3, parent: room }, ...exhibits].map(({ target, parent }) => {
     const lamp = new THREE.SpotLight(0xfff4e2, 4, 7, 0.5, 0.8, 1.1);
-    lamp.position.set(at[0], CEILING - 0.1, WALL + 1.9);
-    lamp.target.position.set(at[0], at[1] - 0.1, WALL);
-    room.add(lamp, lamp.target);
+    lamp.position.set(target[0], CEILING - 0.1, WALL + 1.9);
+    lamp.target.position.set(...target);
+    parent.add(lamp, lamp.target);
     return lamp;
   });
-  const stops: GarageStop[] = zones.map(({ at, d, dTall }) => ({
-    wide: [[at[0] - 0.11 * d, at[1] - 0.02, WALL + d], [at[0] - 0.192 * d, at[1], WALL]],
-    tall: [[at[0], at[1] - 0.1, WALL + dTall], [at[0], at[1] - 0.135 * dTall, WALL]],
-  }));
-  stops.push({ wide: [[2.0, 1.85, 8.6], [-0.1, 1.2, WALL]], tall: [[0.6, 2.0, 15.5], [0.6, -0.1, WALL]] });
+  const stops: GarageStop[] = exhibits.map(({ target: [x, y, z], width, height, parent }) => {
+    const distance = Math.max(2.3, (width + 0.25) / 0.655, (height + 0.55) / 0.65);
+    const tallDistance = Math.max(width / 0.27, height / 0.22);
+    const world = (point: V3): V3 => parent.localToWorld(new THREE.Vector3(...point)).toArray();
+    return {
+      wide: [world([x - 0.11 * distance, y - 0.02, z + distance]), world([x - 0.192 * distance, y, z])],
+      tall: [world([x, y - 0.1, z + tallDistance]), world([x, y - 0.135 * tallDistance, z])],
+    };
+  });
+  stops.push({ wide: [[-0.95, 2.0, 7.7], [0.85, 1.3, WALL]], tall: [[-0.3, 2.0, 12.5], [0.45, 0.25, WALL]] });
+  const workbench: GarageStop = {
+    wide: [[printerX + 0.29, 1.55, benchZ + 1.47], [printerX - 0.36, 1.28, benchZ + 0.09]],
+    tall: [[printerX + 0.24, 1.66, benchZ + 2.55], [printerX + 0.05, 1.0, benchZ + 0.08]],
+  };
+  const entrance: GarageStop = {
+    wide: [[-0.58, 1.92, 3.45], [-2.74, 1.38, 9.5]],
+    tall: [[0.85, 2.02, -0.1], [-3.46, 0.27, 11.85]],
+  };
 
   let lastTime = 0, lastHush = 0, slide = 0;
   function refresh() { update(lastTime, lastHush); }
@@ -496,6 +634,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     for (const { m, base } of tones) m.color.setHex(base).multiplyScalar(quiet);
     for (const lamp of lamps) lamp.intensity = 4 * quiet;
     tube.color.setScalar(quiet);
+    printer.update(time);
     halo.opacity = 0.08 * quiet;
     bloom.opacity = 0.25 * quiet;
     // the page on the screen scrolls slowly down and back while you are in front of it
@@ -506,5 +645,5 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   }
   refresh();
 
-  return { stops, update };
+  return { stops, workbench, entrance, cameraBounds, update };
 }
