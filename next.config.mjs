@@ -18,6 +18,11 @@ const nextConfig = {
   async redirects() {
     return [
       {
+        source: '/lab/garage',
+        destination: '/lab',
+        permanent: false,
+      },
+      {
         source: '/blog',
         destination: '/',
         permanent: false,
