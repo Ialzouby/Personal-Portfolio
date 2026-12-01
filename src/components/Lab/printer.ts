@@ -1,18 +1,19 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import type { workshopFinishes } from "./surfaces";
 
-export function buildPrinter() {
+export function buildPrinter(finish: ReturnType<typeof workshopFinishes>) {
   const group = new THREE.Group();
   group.name = "Bambu Lab P2S with AMS 2 Pro";
 
-  const metal = new THREE.MeshStandardMaterial({ color: 0x85898c, roughness: 0.4, metalness: 0.55 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x181c21, roughness: 0.5 });
-  const interior = new THREE.MeshStandardMaterial({ color: 0x33383c, roughness: 0.62 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb6bcc2, roughness: 0.3, metalness: 0.8 });
+  const metal = new THREE.MeshStandardMaterial({ ...finish.aluminum, color: 0x85898c, roughness: 0.55, metalness: 0.55 });
+  const trim = new THREE.MeshStandardMaterial({ ...finish.plastic, color: 0x181c21, roughness: 0.58 });
+  const interior = new THREE.MeshStandardMaterial({ ...finish.powderCoat, color: 0x33383c, roughness: 0.73 });
+  const steel = new THREE.MeshStandardMaterial({ ...finish.aluminum, color: 0xb6bcc2, roughness: 0.37, metalness: 0.8 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x486072, transparent: true, opacity: 0.17, roughness: 0.16, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide });
   const light = new THREE.MeshBasicMaterial({ color: 0xeaf5ff });
-  const plate = new THREE.MeshStandardMaterial({ color: 0xa58650, roughness: 0.71, metalness: 0.32 });
-  const filament = new THREE.MeshStandardMaterial({ color: 0xb7d7da, roughness: 0.52 });
+  const plate = new THREE.MeshStandardMaterial({ ...finish.powderCoat, map: finish.powderCoat.bumpMap, color: 0xa58650, roughness: 0.77, metalness: 0.32 });
+  const filament = new THREE.MeshStandardMaterial({ ...finish.filament, color: 0xb7d7da, roughness: 0.65 });
 
   const block = (parent: THREE.Group, material: THREE.Material, size: [number, number, number], position: [number, number, number], radius = 0) => {
     const geometry = radius ? new RoundedBoxGeometry(...size, 2, radius) : new THREE.BoxGeometry(...size);
@@ -53,6 +54,15 @@ export function buildPrinter() {
   block(door, trim, [0.014, 0.055, 0.014], [-0.151, 0.123, 0.004], 0.004);
   block(door, trim, [0.014, 0.055, 0.014], [-0.151, 0.346, 0.004], 0.004);
   block(door, steel, [0.046, 0.012, 0.012], [0.147, 0.236, 0.011], 0.005);
+  for (const x of [-0.18, 0.18]) {
+    for (const y of [0.035, 0.455]) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.0016, 12), steel);
+      screw.rotation.x = Math.PI / 2;
+      screw.position.set(x, y, 0.203);
+      group.add(screw);
+      block(group, trim, [0.003, 0.0008, 0.001], [x, y, 0.204]);
+    }
+  }
 
   // Rails, build plate, and a small printed bracket on the bed.
   for (const x of [-0.137, 0.137]) {
@@ -82,6 +92,7 @@ export function buildPrinter() {
   fan.rotation.x = Math.PI / 2;
   fan.position.set(0, -0.012, 0.055);
   head.add(fan);
+  for (const y of [-0.022, -0.016, -0.01, -0.004]) block(head, interior, [0.023, 0.002, 0.0015], [0, y, 0.057]);
   block(head, steel, [0.01, 0.016, 0.012], [0, -0.049, 0.032], 0.002);
 
   const faceTexture = (width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) => {
@@ -145,7 +156,7 @@ export function buildPrinter() {
     const spool = new THREE.Group();
     spool.position.set((index - 1.5) * 0.083, 0.094, -0.008);
     ams.add(spool);
-    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.069, 0.069, 0.052, 32), new THREE.MeshStandardMaterial({ color, roughness: 0.57 }));
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.069, 0.069, 0.052, 48), new THREE.MeshStandardMaterial({ ...finish.filament, color, roughness: 0.61 }));
     roll.rotation.z = Math.PI / 2;
     spool.add(roll);
     for (const side of [-1, 1]) {

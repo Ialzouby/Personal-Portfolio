@@ -1139,12 +1139,23 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibility);
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
+      const textures = new Set<THREE.Texture>();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
-        m.geometry?.dispose();
-        const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-        mats.forEach((mat) => { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); });
+        if (m.geometry) geometries.add(m.geometry);
+        if (Array.isArray(m.material)) m.material.forEach((mat) => materials.add(mat));
+        else if (m.material) materials.add(m.material);
       });
+      materials.forEach((material) => {
+        Object.values(material).forEach((property) => {
+          if (property instanceof THREE.Texture) textures.add(property);
+        });
+        material.dispose();
+      });
+      geometries.forEach((geometry) => geometry.dispose());
+      textures.forEach((texture) => texture.dispose());
       scene.environment?.dispose();
       pmrem.dispose();
       renderer.dispose();
