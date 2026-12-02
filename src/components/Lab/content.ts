@@ -73,6 +73,11 @@ export const ORGS = [
    (the originals in /public/images/gallery run to tens of megabytes each). */
 export const ROOM_PHOTOS = ["g1", "g13", "project8", "g19", "g14", "g17", "p13", "g18"];
 
+export const GARAGE_STOP_ORDER = [
+  "Work", "Tool", "Research", "Speaking", "Talks", "Affiliations", "Hackathons", "Photos", "End",
+] as const;
+export type GarageStopId = (typeof GARAGE_STOP_ORDER)[number];
+
 export const EXHIBIT_PAGES = {
   research: { title: "Research", screenTitle: "Research & Publications", linkLabel: "Open research on the display" },
   presentations: { title: "Presentations", screenTitle: "Machine Learning & AI Presentations", linkLabel: "Open presentations on the smart board" },

@@ -16,10 +16,9 @@ import { sidebarsData } from "../../../../public/data/Sidebar";
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/Shared/ContactModal";
 
-const Header = ({ projectsHref, sectionLinks, onSectionNavigate, interceptNavigation }: {
+const Header = ({ projectsHref, sectionLinks, interceptNavigation }: {
   projectsHref?: string;
   sectionLinks?: Record<string, string>;
-  onSectionNavigate?: () => void;
   interceptNavigation?: (href: string) => boolean;
 }) => {
   const path = usePathname();
@@ -75,7 +74,7 @@ const Header = ({ projectsHref, sectionLinks, onSectionNavigate, interceptNaviga
   return (
     <>
       <header
-        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden ? "is-hidden" : ""}`}
+        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !sectionLinks ? "is-hidden" : ""}`}
       >
         <div className="header-pill">
           <div className="d-flex align-items-center justify-content-between gap-3">
@@ -105,7 +104,6 @@ const Header = ({ projectsHref, sectionLinks, onSectionNavigate, interceptNaviga
                   key={id}
                   href={url}
                   onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
-                  onClick={url.startsWith("#") ? onSectionNavigate : undefined}
                   className={`nav-link px-3 py-2 fw-medium ${path === url ? "active-nav" : ""
                     }`}
                 >
@@ -180,10 +178,7 @@ const Header = ({ projectsHref, sectionLinks, onSectionNavigate, interceptNaviga
                   href={url}
                   onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
                   className={`nav-link-mobile ${path === url ? "active-mobile" : ""}`}
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    if (url.startsWith("#")) onSectionNavigate?.();
-                  }}
+                  onClick={() => setMobileMenuOpen(false)}
                   style={{ animationDelay: `${index * 0.05}s` }}
                 >
                   <span className="mobile-nav-text">{name}</span>

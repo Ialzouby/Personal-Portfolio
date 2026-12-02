@@ -420,6 +420,7 @@ const brushed = () => canvasTexture(256, (c, n) => {
 export type LabScene = {
   /** stage: 0 hero, 1-4 story steps, 5 after. local: 0-1 progress through the current step's hold. */
   setStage: (s: number, local?: number) => void;
+  travelToStage: (destination: number, onComplete: () => void) => boolean;
   setDuckView: (follow: boolean) => void;
   setProjects: (projects: GarageData["projects"]) => void;
   highlightProject: (key: string | null) => void;
@@ -738,17 +739,27 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   /* ---- camera: one keyframe per page stage, built around the live head position ---- */
   let stage = 0, local = 1, duckView = false;
   const exhibitForStage = new Map(EXHIBIT_PAGE_IDS.map((page) => [opts.exhibits.stages[page], page]));
-  let exhibitFlight: {
-    page: ExhibitPage;
-    position: THREE.Vector3;
-    rotation: THREE.Quaternion;
-    start: number;
-    duration: number;
-    onComplete: (() => void) | null;
-  } | null = null;
+  const shortestTurn = (from: number, to: number) =>
+    THREE.MathUtils.euclideanModulo(to - from + Math.PI, 2 * Math.PI) - Math.PI;
+  type CameraMove = { position: THREE.Vector3; yaw: number; pitch: number; start: number; duration: number };
+  let exhibitFlight: (CameraMove & { page: ExhibitPage; onComplete: (() => void) | null }) | null = null;
+  let sectionTravel: (CameraMove & { destination: number; onComplete: () => void }) | null = null;
   const screenApproach = new THREE.Vector3();
-  const screenRotation = new THREE.Quaternion();
-  const screenView = new THREE.Matrix4();
+  function captureCamera(duration: number): CameraMove {
+    const direction = camera.getWorldDirection(v);
+    return {
+      position: camera.position.clone(),
+      yaw: Math.atan2(direction.x, direction.z),
+      pitch: Math.atan2(direction.y, Math.hypot(direction.x, direction.z)),
+      start: performance.now(),
+      duration,
+    };
+  }
+  function finishSectionTravel() {
+    const travel = sectionTravel;
+    sectionTravel = null;
+    travel?.onComplete();
+  }
   const pointer = new THREE.Vector2(), pointerEase = new THREE.Vector2();
   const orbit = new THREE.Vector2(), orbitEase = new THREE.Vector2();
   const goalP = new THREE.Vector3(), goalT = new THREE.Vector3();
@@ -756,6 +767,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const H = new THREE.Vector3();
   const keyP = Array.from({ length: LAST + 1 }, () => new THREE.Vector3()), keyT = Array.from({ length: LAST + 1 }, () => new THREE.Vector3());
   let first = true;
+  let storyYaw = 0, storyPitch = 0, storyDistance = 1;
   /* The tour's camera is an orbit (yaw 0 is straight on, positive toward the robot's left).
      "return" flies the same orbit back to wherever the story's camera is, so leaving the
      tour from behind the robot swings round it instead of cutting through it. */
@@ -789,7 +801,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     viewGoal.dist = dist * (camera.aspect < 0.9 ? 1.3 : 1); // step back on a phone, where the panel covers the lower part
     viewGoal.target.set(at[0], at[1], at[2]);
   };
-  const aimCamera = (dt: number, buildProgress: number) => {
+  const aimCamera = (now: number, dt: number, buildProgress: number) => {
     const tall = camera.aspect < 0.9;
     if (tall) {
       keyP[0].set(0.5, 1.5, 6.6); keyT[0].set(0, 0.25, 0);
@@ -838,54 +850,76 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     f = f * f * (3 - 2 * f);
     goalP.lerpVectors(keyP[i], keyP[i + 1], f);
     goalT.lerpVectors(keyT[i], keyT[i + 1], f);
-    if (i === opts.projects.stage - 1 || i === opts.projects.stage) {
-      // Turn between walls without interpolating through a zero-length view direction.
+    if (i >= 4 && i < LAST - 1) {
+      // Stay aligned to the tour direction when moving between walls.
       const from = v.subVectors(keyT[i], keyP[i]);
       const to = v2.subVectors(keyT[i + 1], keyP[i + 1]);
       const startYaw = Math.atan2(from.x, from.z), endYaw = Math.atan2(to.x, to.z);
-      const turn = THREE.MathUtils.euclideanModulo(endYaw - startYaw + Math.PI, 2 * Math.PI) - Math.PI;
+      const turn = shortestTurn(startYaw, endYaw);
       const yaw = startYaw + turn * f;
       const distance = THREE.MathUtils.lerp(Math.hypot(from.x, from.z), Math.hypot(to.x, to.z), f);
       const height = THREE.MathUtils.lerp(from.y, to.y, f);
       goalT.copy(goalP).add(v.set(Math.sin(yaw) * distance, height, Math.cos(yaw) * distance));
     }
     if (stage >= LAST - 1) {
-      // Turn through the utility wall to the entrance while the closing card stays in view.
+      // Turn from the photo wall toward the entrance while the closing card stays in view.
       const turn = THREE.MathUtils.smoothstep(local, 0.06, 0.92);
       const [endP, endT] = tall ? garage.entrance.tall : garage.entrance.wide;
       const startOffset = v.subVectors(goalT, goalP);
       const endOffset = v2.set(endT[0] - endP[0], endT[1] - endP[1], endT[2] - endP[2]);
       const startYaw = Math.atan2(startOffset.x, startOffset.z);
       const endYaw = Math.atan2(endOffset.x, endOffset.z);
-      const yaw = startYaw + THREE.MathUtils.euclideanModulo(endYaw - startYaw, Math.PI * 2) * turn;
+      const yaw = startYaw + shortestTurn(startYaw, endYaw) * turn;
       const depth = THREE.MathUtils.lerp(Math.hypot(startOffset.x, startOffset.z), Math.hypot(endOffset.x, endOffset.z), turn);
       const height = THREE.MathUtils.lerp(startOffset.y, endOffset.y, turn);
       goalP.lerp(v.set(...endP), turn);
       goalT.copy(goalP).add(v.set(Math.sin(yaw) * depth, height, Math.cos(yaw) * depth));
     }
     if (duckView) garage.duck.follow(goalP, goalT, tall);
-    // drag to orbit about the current target; cursor adds a little parallax
-    const dist = goalP.distanceTo(goalT);
-    v.subVectors(goalP, goalT).applyAxisAngle(v2.set(0, 1, 0), orbitEase.x);
-    v.y += orbitEase.y * dist;
-    goalP.copy(goalT).add(v.setLength(dist));
-    goalP.x += pointerEase.x * 0.07 * dist;
-    goalP.y -= pointerEase.y * 0.04 * dist;
+    if (!sectionTravel) {
+      // Drag to orbit about the current target. The cursor adds a little parallax.
+      const dist = goalP.distanceTo(goalT);
+      v.subVectors(goalP, goalT).applyAxisAngle(v2.set(0, 1, 0), orbitEase.x);
+      v.y += orbitEase.y * dist;
+      goalP.copy(goalT).add(v.setLength(dist));
+      goalP.x += pointerEase.x * 0.07 * dist;
+      goalP.y -= pointerEase.y * 0.04 * dist;
+    }
+    garage.cameraBounds.clampPoint(goalP, goalP);
     if (camMode === "story") {
-      const k = first || opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4.5);
-      camP.lerp(goalP, k);
-      camT.lerp(goalT, k);
+      const direction = v.subVectors(goalT, goalP);
+      const yaw = Math.atan2(direction.x, direction.z);
+      const pitch = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+      const distance = direction.length();
+      const travel = sectionTravel;
+      if (travel) {
+        const k = THREE.MathUtils.smoothstep(now, travel.start, travel.start + travel.duration);
+        camP.lerpVectors(travel.position, goalP, k);
+        storyYaw = travel.yaw + shortestTurn(travel.yaw, yaw) * k;
+        storyPitch = THREE.MathUtils.lerp(travel.pitch, pitch, k);
+        storyDistance = distance;
+        if (k === 1) finishSectionTravel();
+      } else {
+        const k = first || opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4.5);
+        camP.lerp(goalP, k);
+        storyYaw += shortestTurn(storyYaw, yaw) * k;
+        storyPitch = THREE.MathUtils.lerp(storyPitch, pitch, k);
+        storyDistance = THREE.MathUtils.lerp(storyDistance, distance, k);
+      }
+      camT.copy(camP).add(direction.setFromSphericalCoords(storyDistance, Math.PI / 2 - storyPitch, storyYaw));
     } else {
       if (camMode === "return") toOrbit(goalP, goalT, viewGoal);
       const k = opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4);
-      let turn = viewGoal.yaw - viewCur.yaw;
-      turn -= Math.PI * 2 * Math.round(turn / (Math.PI * 2)); // the short way round
+      const turn = shortestTurn(viewCur.yaw, viewGoal.yaw);
       viewCur.yaw += turn * k;
       viewCur.pitch += (viewGoal.pitch - viewCur.pitch) * k;
       viewCur.dist += (viewGoal.dist - viewCur.dist) * k;
       viewCur.target.lerp(viewGoal.target, k);
       camT.copy(viewCur.target);
       camP.set(Math.sin(viewCur.yaw) * Math.cos(viewCur.pitch), Math.sin(viewCur.pitch), Math.cos(viewCur.yaw) * Math.cos(viewCur.pitch)).multiplyScalar(viewCur.dist).add(camT);
+      storyYaw = viewCur.yaw + Math.PI;
+      storyPitch = -viewCur.pitch;
+      storyDistance = viewCur.dist;
       if (camMode === "return" && Math.abs(turn) < 0.01 && Math.abs(viewGoal.dist - viewCur.dist) < 0.02 && viewCur.target.distanceTo(viewGoal.target) < 0.02) camMode = "story";
     }
     garage.cameraBounds.clampPoint(camP, camera.position);
@@ -1117,19 +1151,21 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     const flightProgress = flight ? (now - flight.start) / flight.duration : 0;
     if (flight) {
       const screen = garage.exhibitScreens[flight.page];
-      const toScreen = smoothstep(flightProgress, 0, 0.6);
-      const intoScreen = smoothstep(flightProgress, 0.52, 0.96);
+      const toScreen = smoothstep(flightProgress, 0, 0.58);
+      const intoScreen = smoothstep(flightProgress, 0.58, 0.96);
       const span = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const fit = Math.max(screen.width / camera.aspect, screen.height) / span;
       const fill = Math.min(screen.width / camera.aspect, screen.height) / span;
-      screenApproach.copy(screen.center).addScaledVector(screen.normal, fit * 1.25);
-      screenRotation.setFromRotationMatrix(screenView.lookAt(screenApproach, screen.center, camera.up));
-      camera.position.copy(flight.position).lerp(screenApproach, toScreen);
-      camera.position.lerp(v.copy(screen.center).addScaledVector(screen.normal, fill * 0.96), intoScreen);
-      camera.quaternion.copy(flight.rotation).slerp(screenRotation, toScreen);
+      const distance = THREE.MathUtils.lerp(fit * 1.25, fill * 0.96, intoScreen);
+      screenApproach.copy(screen.center).addScaledVector(screen.normal, distance);
+      camera.position.lerpVectors(flight.position, screenApproach, toScreen);
+      const faceYaw = Math.atan2(-screen.normal.x, -screen.normal.z);
+      const yaw = flight.yaw + shortestTurn(flight.yaw, faceYaw) * toScreen;
+      const pitch = THREE.MathUtils.lerp(flight.pitch, 0, toScreen);
+      camera.lookAt(v.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw).add(camera.position));
       camera.updateMatrixWorld();
       opts.exhibits.overlay.current?.style.setProperty("opacity", String(smoothstep(flightProgress, 0.8, 0.98)));
-    } else aimCamera(real, buildProgress);
+    } else aimCamera(now, real, buildProgress);
     hush.visible = dive > 0.01;
     if (hush.visible) {
       (hush.material as THREE.MeshBasicMaterial).opacity = 0.93 * dive;
@@ -1144,7 +1180,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       complete();
     }
 
-    const exhibitsAvailable = !flight && !duckView && camMode === "story";
+    const exhibitsAvailable = !flight && !sectionTravel && !duckView && camMode === "story";
     const shelfInView = exhibitsAvailable && Math.abs(stage - opts.projects.stage) < 0.3;
     if (shelfInView) {
       for (const { key, corners } of garage.projectShelf.targets) {
@@ -1233,7 +1269,24 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   raf = requestAnimationFrame(frame);
 
   return {
-    setStage: (s, l = 1) => { stage = s; local = l; },
+    setStage: (s, l = 1) => {
+      if (sectionTravel && Math.abs(s - sectionTravel.destination) > 0.25) finishSectionTravel();
+      stage = s;
+      local = l;
+    },
+    travelToStage: (destination, onComplete) => {
+      const alreadyThere = Math.abs(stage - destination) < 0.02 && !duckView && !sectionTravel;
+      finishSectionTravel();
+      duckView = false;
+      if (first || alreadyThere || opts.reducedMotion || exhibitFlight) return false;
+      stage = destination;
+      local = 0;
+      camMode = "story";
+      pointer.set(0, 0); pointerEase.set(0, 0);
+      orbit.set(0, 0); orbitEase.set(0, 0);
+      sectionTravel = { ...captureCamera(980), destination, onComplete };
+      return true;
+    },
     setDuckView: (follow) => { duckView = follow; },
     setProjects: garage.projectShelf.setProjects,
     highlightProject: garage.projectShelf.setHighlight,
@@ -1242,16 +1295,10 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     openExhibitPage: (page, onComplete) => {
       if (opts.reducedMotion) return false;
       if (exhibitFlight) return true;
+      finishSectionTravel();
       garage.showPageScreen(page);
       const nearScreen = Math.abs(stage - opts.exhibits.stages[page]) < 0.25 && !duckView;
-      exhibitFlight = {
-        page,
-        position: camera.position.clone(),
-        rotation: camera.quaternion.clone(),
-        start: performance.now(),
-        duration: nearScreen ? 1180 : 1640,
-        onComplete,
-      };
+      exhibitFlight = { ...captureCamera(nearScreen ? 1180 : 1640), page, onComplete };
       if (offsetOn) {
         camera.clearViewOffset();
         offsetOn = false;
@@ -1265,8 +1312,8 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       burst = 1;
       sincePrompt = 0;
     },
-    setPointer: (x, y) => pointer.set(x, y),
-    setOrbit: (yaw, pitch) => orbit.set(THREE.MathUtils.clamp(yaw, -0.7, 0.7), pitch),
+    setPointer: (x, y) => { if (!sectionTravel && !exhibitFlight) pointer.set(x, y); },
+    setOrbit: (yaw, pitch) => { if (!sectionTravel && !exhibitFlight) orbit.set(THREE.MathUtils.clamp(yaw, -0.7, 0.7), pitch); },
     setInspect: (on) => {
       if (on === inspectOn) return;
       inspectOn = on;

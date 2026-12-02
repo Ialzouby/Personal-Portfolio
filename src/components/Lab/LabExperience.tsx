@@ -7,7 +7,7 @@ import Header from "@/components/Shared/Header/Header";
 import { PROMPTS, type LabScene } from "./scene";
 import { deployedAppPreview } from "../../../public/data/ResearchDeployedData";
 import RobotInspector from "./RobotInspector";
-import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage } from "./content";
+import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, GARAGE_STOP_ORDER, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage, type GarageStopId } from "./content";
 import { PROJECT_COLLECTIONS } from "./projects";
 import { EXHIBIT_ITEMS, EXHIBIT_LAYOUTS, type BrowseSection } from "./exhibitItems";
 import { TOOL } from "./tool";
@@ -42,23 +42,27 @@ const STEPS = [
     specs: [["Stack", "ROS 2, Python, C++"], ["Control", "Reinforcement learning"], ["Shown", "Upper body only (InMoov has no legs); gears are illustrative"]],
   },
 ];
-/* The wall, left to right as the camera reaches it. The order here is the order in garage.ts. */
-const STOPS: { key: string; title: string; body: string; exhibit?: ExhibitPage }[] = [
-  { key: "Tool", title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor and running as a platform you can try. Its home page is on the screen." },
-  { key: "Work", title: "Projects", body: "Hover over a build or tap its tag to see the project." },
-  { key: "Research", title: "Research", body: "Hover or tap a paper to read its summary.", exhibit: "research" },
-  { key: "Hackathons", title: "Hackathons", body: "A badge on the rail for every result. Six so far." },
-  { key: "Photos", title: "Photos", body: "From hackathon stages, workbenches and talks." },
-  { key: "Affiliations", title: "Affiliations", body: "" },
-  { key: "Talks", title: "Presentations", body: "", exhibit: "presentations" },
-  { key: "Speaking", title: "Speaking", body: "Hover or tap an event to see its photo and details.", exhibit: "speaking" },
-  { key: "End", title: "That is the garage.", body: "The rest is on the other pages." },
-];
+const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: ExhibitPage }> = {
+  Work: { title: "Projects", body: "Hover over a build or tap its tag to see the project." },
+  Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor and running as a platform you can try. Its home page is on the screen." },
+  Research: { title: "Research", body: "Hover or tap a paper to read its summary.", exhibit: "research" },
+  Speaking: { title: "Speaking", body: "Hover or tap an event to see its photo and details.", exhibit: "speaking" },
+  Talks: { title: "Presentations", body: "", exhibit: "presentations" },
+  Affiliations: { title: "Affiliations", body: "" },
+  Hackathons: { title: "Hackathons", body: "A badge on the rail for every result. Six so far." },
+  Photos: { title: "Photos", body: "From hackathon stages, workbenches and talks." },
+  End: { title: "That is the garage.", body: "The rest is on the other pages." },
+};
+const STOPS = GARAGE_STOP_ORDER.map((key) => ({ key, ...STOP_COPY[key] }));
 const CARDS = [...STEPS, ...STOPS];
 const PROJECT_STAGE = CARDS.findIndex((card) => card.key === "Work") + 1;
 const EXHIBIT_STAGES = Object.fromEntries(
   STOPS.flatMap(({ exhibit }, i) => exhibit ? [[exhibit, STEPS.length + i + 1]] : []),
 ) as Record<ExhibitPage, number>;
+const ANCHOR_STAGES = new Map<string, number>([
+  ["#projects", PROJECT_STAGE],
+  ...EXHIBIT_PAGE_IDS.map((page) => [`#${page}`, EXHIBIT_STAGES[page]] as const),
+]);
 const GARAGE_SECTIONS = { "/research": "#research", "/speaking": "#speaking" };
 const BROWSE_SECTIONS = ["research", "speaking"] as const;
 const INITIAL_BROWSE = { research: { layout: 0, item: -1 }, speaking: { layout: 0, item: -1 } };
@@ -121,6 +125,8 @@ export default function LabExperience() {
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<LabScene | null>(null);
+  const jumpToSection = useRef<((hash: string) => boolean) | null>(null);
+  const [movingSection, setMovingSection] = useState(false);
   const stageEls = useRef<(HTMLElement | null)[]>([]);
   const panelEls = useRef<(HTMLElement | null)[]>([]);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -153,14 +159,13 @@ export default function LabExperience() {
     let disposed = false;
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const hash = window.location.hash;
-    const exhibit = EXHIBIT_PAGE_IDS.find((page) => hash === `#${page}`);
-    const anchorStage = exhibit ? EXHIBIT_STAGES[exhibit] : hash === "#projects" ? PROJECT_STAGE : null;
-    const anchor = anchorStage === null ? null : stageEls.current[anchorStage];
+    const anchorStage = ANCHOR_STAGES.get(hash);
+    const anchor = anchorStage === undefined ? null : stageEls.current[anchorStage];
     let landingFrame = 0;
     let landingInteracted = false;
     const alignLandingAnchor = () => {
       if (anchor && !landingInteracted && window.location.hash === hash) {
-        window.scrollTo({ top: window.scrollY + anchor.getBoundingClientRect().top, behavior: "instant" });
+        window.scrollTo({ top: Math.ceil(window.scrollY + anchor.getBoundingClientRect().top), behavior: "instant" });
       }
     };
     const settleLandingAnchor = () => {
@@ -236,6 +241,29 @@ export default function LabExperience() {
       });
       setActive(Math.round(stage));
     };
+    const goToSection = (fragment: string, remember = true) => {
+      const destination = ANCHOR_STAGES.get(fragment);
+      if (destination === undefined) return false;
+      const step = stageEls.current[destination];
+      if (!step) return false;
+
+      leaveLandingAnchor();
+      cancelAnimationFrame(landingFrame);
+      if (remember && location.hash !== fragment) window.history.pushState(null, "", fragment);
+      const moving = sceneRef.current?.travelToStage(destination, () => setMovingSection(false));
+      setMovingSection(moving ?? false);
+      setDuckView(false);
+      window.scrollTo({ top: Math.ceil(window.scrollY + step.getBoundingClientRect().top), behavior: "instant" });
+      onScroll();
+      return true;
+    };
+    jumpToSection.current = goToSection;
+    let historyFrame = 0;
+    const onHistory = () => {
+      cancelAnimationFrame(historyFrame);
+      historyFrame = requestAnimationFrame(() => goToSection(location.hash, false));
+    };
+    window.addEventListener("popstate", onHistory);
     /* Drag sideways anywhere that isn't a control to orbit the scene; it eases back on release.
        Vertical drags are left alone so touch scrolling still works. */
     let drag: { x: number; y: number; id: number; live: boolean } | null = null;
@@ -266,6 +294,9 @@ export default function LabExperience() {
     return () => {
       disposed = true;
       cancelAnimationFrame(landingFrame);
+      cancelAnimationFrame(historyFrame);
+      window.removeEventListener("popstate", onHistory);
+      jumpToSection.current = null;
       window.removeEventListener("load", settleLandingAnchor);
       window.removeEventListener("wheel", leaveLandingAnchor);
       window.removeEventListener("pointerdown", leaveLandingAnchor);
@@ -350,12 +381,13 @@ export default function LabExperience() {
     return true;
   };
 
+  const interceptNavigation = (href: string) => Boolean(jumpToSection.current?.(href)) || openExhibit(href);
   const onExhibitNavigate = (href: string, event: { preventDefault: () => void }) => {
-    if (openExhibit(href)) event.preventDefault();
+    if (interceptNavigation(href)) event.preventDefault();
   };
 
   return (
-    <div className={`rl ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""} ${duckView ? "rl--duck" : ""} ${openingPage ? "rl--opening-exhibit" : ""}`}>
+    <div className={`rl ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""} ${duckView ? "rl--duck" : ""} ${openingPage ? "rl--opening-exhibit" : ""} ${movingSection ? "rl--moving-section" : ""}`}>
       <div className="rl-bg" aria-hidden="true" />
       <canvas ref={canvasRef} className="rl-canvas" aria-hidden="true" />
       {webgl && (
@@ -368,8 +400,7 @@ export default function LabExperience() {
       <Header
         projectsHref="#projects"
         sectionLinks={GARAGE_SECTIONS}
-        onSectionNavigate={() => setDuckView(false)}
-        interceptNavigation={openExhibit}
+        interceptNavigation={interceptNavigation}
       />
 
       {openingPage && (
@@ -398,7 +429,7 @@ export default function LabExperience() {
             </p>
             <h1 className="rl-bio">{BIO}</h1>
             <div className="rl-hero-ctas">
-              <Link href="#projects" className="rl-link">Projects</Link>
+              <Link href="#projects" className="rl-link" onNavigate={(event) => onExhibitNavigate("#projects", event)}>Projects</Link>
               <Link href="/contact" className="rl-link">Contact</Link>
               <a href="/IssamAlzouby-CV.pdf" className="rl-link" target="_blank" rel="noreferrer">CV</a>
             </div>
@@ -578,7 +609,7 @@ export default function LabExperience() {
               )}
               {g.key === "End" && (
                 <ul className="rl-stop-links">
-                  {[["Projects", "#projects"], ["Research", "#research"], ["Presentations", "/presentations"], ["Speaking", "#speaking"], ["Contact", "/contact"]].map(([label, href]) => (
+                  {[["Projects", "#projects"], ["Research", "#research"], ["Speaking", "#speaking"], ["Presentations", "/presentations"], ["Contact", "/contact"]].map(([label, href]) => (
                     <li key={href}>
                       <Link href={href} className="rl-link" onNavigate={(event) => onExhibitNavigate(href, event)}>{label}</Link>
                     </li>

@@ -12,7 +12,7 @@ import type { ShelfProject } from "./projects";
 import { buildProjectShelf, PROJECT_SHELF_HEIGHTS } from "./projectShelf";
 import { buildBrowseExhibits } from "./browseExhibits";
 import type { BrowseSection } from "./exhibitItems";
-import { EXHIBIT_PAGES, exhibitPreview, type ExhibitPage } from "./content";
+import { EXHIBIT_PAGES, exhibitPreview, GARAGE_STOP_ORDER, type ExhibitPage, type GarageStopId } from "./content";
 import { workshopFinishes } from "./surfaces";
 
 export type GarageData = {
@@ -237,7 +237,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   box(0.032, 0.1, 0.015, alu, 0.34, 0.99, 0.066, serviceDoor);
   rod(0.009, 0.105, alu, 0.297, 1.006, 0.096, "x", serviceDoor);
 
-  const shelfX = 3.14, shelfZ = WALL + 0.294;
+  const shelfX = 13.75, shelfZ = WALL + 0.294;
   const shelf = add(new THREE.Group(), shelfX, 0, shelfZ, utilityWall);
   const projectsAt: V3 = [shelfX, 1.43, shelfZ + 0.15];
   ground(2.72, 0.52, shelfX, shelfZ, 0.65, utilityWall);
@@ -428,7 +428,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   });
 
   /* ---------- hackathons: a badge on a lanyard for each result ---------- */
-  const awardsAt: V3 = [12.65, 1.72, WALL];
+  const awardsAt: V3 = [15.32, 1.72, WALL];
   {
     const railY = 2.03, z = WALL + 0.054, spacing = 0.239;
     const railWidth = (data.badges.length - 1) * spacing + 0.27;
@@ -826,7 +826,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   }
 
   /* ---------- photos: a grid of framed prints ---------- */
-  const photosAt: V3 = [15.1, 1.64, WALL];
+  const photosAt: V3 = [17.65, 1.64, WALL];
   data.photos.slice(0, 8).forEach((src, i) => {
     const pic = lit({ ...finish.paper, color: 0x2a2e33, roughness: 0.69 });
     image(src, (t) => { cover(t, 1); pic.map = t; pic.needsUpdate = true; rebase(pic, 0xffffff); });
@@ -834,7 +834,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   });
 
   /* ---------- affiliations: stickers on the tool cabinet ---------- */
-  const cabinetAt: V3 = [10.45, 0.98, WALL + 0.32];
+  const cabinetAt: V3 = [13.62, 0.98, WALL + 0.32];
   {
     ground(1.05, 0.56, cabinetAt[0], WALL + 0.32, 0.7, sideWall);
     const cab = add(new THREE.Group(), cabinetAt[0], 0, WALL + 0.3, sideWall);
@@ -869,7 +869,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
 
   /* ---------- classroom smart board ---------- */
   const boardWidth = 2.08, boardHeight = boardWidth * 9 / 16;
-  const boardAt: V3 = [8.65, 1.56, WALL + 0.12];
+  const boardAt: V3 = [11.60, 1.56, WALL + 0.12];
   const board = add(new THREE.Group(), ...boardAt, sideWall);
   const caseWidth = boardWidth + 0.106, caseHeight = boardHeight + 0.134;
   const rear = lit({ ...finish.powderCoat, color: 0x3d454c, metalness: 0.5, roughness: 0.44 });
@@ -920,7 +920,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   add(new THREE.Mesh(new THREE.TubeGeometry(cableRun, 24, 0.0047, 8), displayBlack), 0, 0, 0, board);
 
   /* ---------- lecture projection screen ---------- */
-  const speakingAt: V3 = [17.83, 1.58, WALL + 0.13];
+  const speakingAt: V3 = [9.05, 1.58, WALL + 0.13];
   const speakingPageDisplay = add(new THREE.Group(), 0, 0, 0, sideWall);
   speakingPageDisplay.visible = false;
   const drop = add(new THREE.Group(), ...speakingAt, speakingPageDisplay);
@@ -994,17 +994,18 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     speaking: speakingScreen,
   };
 
-  // The camera stops follow the existing page order. Each shot is framed in wall-local coordinates.
-  const exhibits = [
-    { target: screenAt, width: 1.52, height: 0.92, parent: room, wideOffset: 0.235 },
-    { target: projectsAt, width: 2.77, height: 1.83, parent: utilityWall },
-    { target: researchAt, width: 2.66, height: 1.19, parent: sideWall },
-    { target: awardsAt, width: 1.65, height: 0.92, parent: sideWall },
-    { target: photosAt, width: 2.1, height: 1.12, parent: sideWall },
-    { target: cabinetAt, width: 1.36, height: 1.4, parent: sideWall },
-    { target: boardAt, width: caseWidth, height: caseHeight, parent: sideWall },
-    { target: [speakingAt[0], 1.27, WALL + 0.69] as V3, width: 2.76, height: 1.81, parent: sideWall },
-  ];
+  // Frame the stops in wall-local coordinates, following the same order as the tour cards.
+  const displays: Record<Exclude<GarageStopId, "End">, { target: V3; width: number; height: number; parent: THREE.Object3D; wideOffset?: number }> = {
+    Work: { target: projectsAt, width: 2.77, height: 1.83, parent: utilityWall },
+    Tool: { target: screenAt, width: 1.52, height: 0.92, parent: room, wideOffset: 0.235 },
+    Research: { target: researchAt, width: 2.66, height: 1.19, parent: sideWall },
+    Speaking: { target: [speakingAt[0], 1.23, WALL + 0.69], width: 2.76, height: 1.81, parent: sideWall },
+    Talks: { target: boardAt, width: caseWidth, height: caseHeight, parent: sideWall },
+    Affiliations: { target: cabinetAt, width: 1.36, height: 1.4, parent: sideWall },
+    Hackathons: { target: awardsAt, width: 1.65, height: 0.92, parent: sideWall },
+    Photos: { target: photosAt, width: 2.1, height: 1.12, parent: sideWall },
+  };
+  const exhibits = GARAGE_STOP_ORDER.flatMap((stop) => stop === "End" ? [] : [displays[stop]]);
   const lamps = [{ target: [printerX, topY + 0.29, benchZ] as V3, parent: room }, ...exhibits].map(({ target, parent }) => {
     const lamp = new THREE.SpotLight(0xfff4e2, 4, 7, 0.5, 0.8, 1.1);
     lamp.position.set(target[0], CEILING - 0.1, WALL + 1.9);
@@ -1021,7 +1022,8 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       tall: [world([x, y - 0.1, z + tallDistance]), world([x, y - 0.135 * tallDistance, z])],
     };
   });
-  stops.push({ wide: [[-0.95, 2.0, 7.7], [0.85, 1.3, WALL]], tall: [[-0.3, 2.0, 12.5], [0.45, 0.25, WALL]] });
+  // The closing turn starts where the last exhibit ends.
+  stops.push(stops[stops.length - 1]);
   const workbench: GarageStop = {
     wide: [[BENCH.x - 1.16, 1.78, WALL + 4.45], [BENCH.x - 0.71, 1.57, WALL + 0.08]],
     tall: [[BENCH.x - 0.78, 1.9, WALL + 8.15], [BENCH.x - 0.04, 0.96, WALL + 0.08]],
