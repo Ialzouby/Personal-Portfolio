@@ -14,15 +14,6 @@ export const NAV = [
   ["Resume", "/resume"],
 ];
 
-/* Pictures are web-sized copies in /public/images/lab-work (the originals run to 80 MB);
-   the robot's is the site's own small photo, which is all there is of it. */
-export const WORK = [
-  { id: 21, title: "MMM-272", meta: "Text-to-motion generation", img: "/images/lab-work/mmm272.jpg" },
-  { id: 22, title: "Humanoid Robot", meta: "Motion control, vision, sensor fusion", img: "/images/projects/robot.png" },
-  { id: 23, title: "Expressive Head", meta: "17-DOF robotic head, fully 3D printed", img: "/images/lab-work/expressive-head.jpg" },
-  { id: 26, title: "Raptor RAG", meta: "1st place, NASA Space Apps 2025", img: "/images/lab-work/raptor-rag.jpg" },
-];
-
 /* Same four papers, authors and summaries as the site's research page. */
 export const PAPERS = [
   {
@@ -81,3 +72,16 @@ export const ORGS = [
 /* Eight of the gallery's photos for the wall, as web-sized copies in /public/images/lab-gallery
    (the originals in /public/images/gallery run to tens of megabytes each). */
 export const ROOM_PHOTOS = ["g1", "g13", "project8", "g19", "g14", "g17", "p13", "g18"];
+
+export const EXHIBIT_PAGES = {
+  research: { title: "Research", screenTitle: "Research & Publications", linkLabel: "Open research on the display" },
+  presentations: { title: "Presentations", screenTitle: "Machine Learning & AI Presentations", linkLabel: "Open presentations on the smart board" },
+  speaking: { title: "Speaking", screenTitle: "Public Speaking & Education", linkLabel: "Open speaking on the projection screen" },
+} as const;
+
+export type ExhibitPage = keyof typeof EXHIBIT_PAGES;
+export const EXHIBIT_PAGE_IDS = Object.keys(EXHIBIT_PAGES) as ExhibitPage[];
+
+export function exhibitPreview(page: ExhibitPage, size: "wide" | "tall") {
+  return `/images/lab-work/${page}-${size}.webp`;
+}

@@ -16,8 +16,20 @@ import { sidebarsData } from "../../../../public/data/Sidebar";
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/Shared/ContactModal";
 
-const Header = () => {
+const Header = ({ projectsHref, sectionLinks, onSectionNavigate, interceptNavigation }: {
+  projectsHref?: string;
+  sectionLinks?: Record<string, string>;
+  onSectionNavigate?: () => void;
+  interceptNavigation?: (href: string) => boolean;
+}) => {
   const path = usePathname();
+  const onNavigate = (href: string, event: { preventDefault: () => void }) => {
+    if (interceptNavigation?.(href)) event.preventDefault();
+  };
+  const navigation = sidebarsData.map((item) => {
+    if (item.url === "/portfolio" && projectsHref) return { ...item, name: "Projects", url: projectsHref };
+    return { ...item, url: sectionLinks?.[item.url] ?? item.url };
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -88,10 +100,12 @@ const Header = () => {
 
             {/* Desktop Navigation */}
             <nav className="d-none d-lg-flex align-items-center gap-1">
-              {sidebarsData.map(({ id, name, url }) => (
+              {navigation.map(({ id, name, url }) => (
                 <Link
                   key={id}
                   href={url}
+                  onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
+                  onClick={url.startsWith("#") ? onSectionNavigate : undefined}
                   className={`nav-link px-3 py-2 fw-medium ${path === url ? "active-nav" : ""
                     }`}
                 >
@@ -160,12 +174,16 @@ const Header = () => {
           <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)}></div>
           <div className="mobile-menu-content">
             <nav className="d-flex flex-column align-items-center p-4">
-              {sidebarsData.map(({ id, name, url }, index) => (
+              {navigation.map(({ id, name, url }, index) => (
                 <Link
                   key={id}
                   href={url}
+                  onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
                   className={`nav-link-mobile ${path === url ? "active-mobile" : ""}`}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    if (url.startsWith("#")) onSectionNavigate?.();
+                  }}
                   style={{ animationDelay: `${index * 0.05}s` }}
                 >
                   <span className="mobile-nav-text">{name}</span>

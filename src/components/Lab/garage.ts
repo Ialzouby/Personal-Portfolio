@@ -2,8 +2,17 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { assemblyDoorOpen, FIRST_PRINT, type AssemblyArea } from "./assembly";
+import { badgeSleeve, lanyardRibbon } from "./awardBadge";
 import { foamMaterials, foamSurface } from "./foam";
+import { buildOpenDuck } from "./openDuck";
+import { perforatedPanel } from "./pegboard";
 import { buildPrinter } from "./printer";
+import type { ShelfProject } from "./projects";
+import { buildProjectShelf, PROJECT_SHELF_HEIGHTS } from "./projectShelf";
+import { buildBrowseExhibits } from "./browseExhibits";
+import type { BrowseSection } from "./exhibitItems";
+import { EXHIBIT_PAGES, exhibitPreview, type ExhibitPage } from "./content";
 import { workshopFinishes } from "./surfaces";
 
 export type GarageData = {
@@ -11,21 +20,35 @@ export type GarageData = {
   badges: { place: string; event: string; year?: string; note?: string }[];
   /** a tall capture of the tool's page, for the wall screen */
   screen: string;
-  work: { src: string; title: string }[];
+  projects: ShelfProject[];
   photos: string[];
   logos: string[];
-  talks: { date: string; title: string }[];
   font: string;
 };
 type V3 = [number, number, number];
 type GarageStop = { wide: [V3, V3]; tall: [V3, V3] };
+type ExhibitScreen = {
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  width: number;
+  height: number;
+  corners: THREE.Vector3[];
+};
 export type Garage = {
   stops: GarageStop[];
   workbench: GarageStop;
+  projectShelf: ReturnType<typeof buildProjectShelf>;
+  exhibitScreens: Record<ExhibitPage, ExhibitScreen>;
+  browseExhibits: ReturnType<typeof buildBrowseExhibits>;
+  setBrowseLayout: (section: BrowseSection, layout: number) => void;
+  showPageScreen: (page: ExhibitPage) => void;
+  assemblyFlight: GarageStop;
+  assemblyArea: AssemblyArea;
+  duck: ReturnType<typeof buildOpenDuck>;
   entrance: GarageStop;
   cameraBounds: THREE.Box3;
   /** `time` in seconds. `hush` (0-1) dims the backdrop during close-ups. */
-  update: (time: number, hush?: number) => void;
+  update: (time: number, hush?: number, buildProgress?: number) => void;
 };
 
 export const WALL = -3.2;
@@ -62,7 +85,7 @@ function cover(tex: THREE.Texture, shape: number) {
   else { tex.repeat.set(1, a / shape); tex.offset.set(0, (1 - a / shape) / 2); }
 }
 
-export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: GarageData): Garage {
+export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: GarageData, onDuckReady?: () => void): Garage {
   const room = new THREE.Group();
   scene.add(room);
   const textures = new THREE.TextureLoader();
@@ -95,7 +118,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   const foamDepth = 0.048;
   const WIDE = 13.2, MID = -0.45, DEEP = 16;
   const leftX = MID - WIDE / 2, rightX = MID + WIDE / 2, entranceZ = WALL + DEEP;
-  // The research and event displays wrap around the corner beside the project screens.
+  // The research and event displays wrap around the corner beside the TV.
   const sideStart = 4.65;
   const sideWall = add(new THREE.Group(), rightX + WALL, 0, WALL - sideStart);
   sideWall.rotation.y = -Math.PI / 2;
@@ -192,6 +215,9 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     m.rotation.x = -Math.PI / 2;
     return m;
   };
+  const duck = buildOpenDuck(loader, onDuckReady);
+  room.add(duck.group);
+  ground(0.22, 0.24, 0, 0, 0.46, duck.group);
 
   /* ---------- utility storage and the personnel door ---------- */
   const cabinetPaint = lit({ ...finish.powderCoat, map: finish.powderCoat.bumpMap, color: 0x46535a, roughness: 0.72, metalness: 0.35 });
@@ -211,25 +237,35 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   box(0.032, 0.1, 0.015, alu, 0.34, 0.99, 0.066, serviceDoor);
   rod(0.009, 0.105, alu, 0.297, 1.006, 0.096, "x", serviceDoor);
 
-  const shelf = add(new THREE.Group(), 2.73, 0, WALL + 0.26, utilityWall);
-  ground(1.98, 0.48, 2.73, WALL + 0.26, 0.65, utilityWall);
-  for (const x of [-0.94, 0.94]) {
-    for (const z of [-0.205, 0.205]) box(0.044, 2.06, 0.044, cabinetPaint, x, 1.03, z, shelf);
+  const shelfX = 3.14, shelfZ = WALL + 0.294;
+  const shelf = add(new THREE.Group(), shelfX, 0, shelfZ, utilityWall);
+  const projectsAt: V3 = [shelfX, 1.43, shelfZ + 0.15];
+  ground(2.72, 0.52, shelfX, shelfZ, 0.65, utilityWall);
+  for (const x of [-1.34, 1.34]) {
+    for (const z of [-0.222, 0.222]) box(0.052, 2.41, 0.052, cabinetPaint, x, 1.205, z, shelf, 0.005);
   }
-  for (const y of [0.32, 0.89, 1.45, 2.02]) {
-    box(1.92, 0.04, 0.46, pine, 0, y, 0, shelf);
-    box(1.95, 0.047, 0.035, cabinetPaint, 0, y - 0.019, 0.222, shelf);
-  }
-  const bins = [0x344f63, 0x637580, 0x2e4146].map((color) => lit({ ...finish.plastic, color, roughness: 0.79 }));
-  for (const [row, y] of [0.34, 0.91, 1.47].entries()) {
-    for (let i = 0; i < 3; i++) {
-      const x = (i - 1) * 0.56;
-      const bin = bins[(row + i) % bins.length];
-      box(0.48, 0.24, 0.35, bin, x, y + 0.12, 0.01, shelf, 0.015);
-      box(0.5, 0.028, 0.37, bin, x, y + 0.247, 0.01, shelf, 0.008);
-      box(0.16, 0.035, 0.006, frameMat, x, y + 0.17, 0.187, shelf);
-      box(0.096, 0.028, 0.003, alu, x, y + 0.075, 0.187, shelf);
+  for (const y of [0.27, ...PROJECT_SHELF_HEIGHTS, 2.37]) {
+    box(2.72, 0.044, 0.5, pine, 0, y, 0, shelf, 0.004);
+    box(2.75, 0.058, 0.023, cabinetPaint, 0, y - 0.023, 0.245, shelf);
+    for (const x of [-1.34, 1.34]) {
+      rod(0.006, 0.004, alu, x, y - 0.032, 0.26, "z", shelf);
     }
+  }
+  const strip = glow({ color: 0xd3e5e9 });
+  for (const y of [1.63, 2.31]) {
+    box(2.42, 0.023, 0.039, alu, 0, y, 0.19, shelf, 0.005);
+    box(2.36, 0.006, 0.013, strip, 0, y - 0.009, 0.196, shelf);
+  }
+  const projectShelf = buildProjectShelf(shelf, { lit, glow, drawn });
+  projectShelf.setProjects(data.projects);
+
+  const bins = [0x344f63, 0x637580, 0x2e4146].map((color) => lit({ ...finish.plastic, color, roughness: 0.79 }));
+  for (let i = 0; i < 3; i++) {
+    const x = (i - 1) * 0.88, y = 0.298, bin = bins[i];
+    box(0.64, 0.29, 0.369, bin, x, y + 0.14, 0.01, shelf, 0.015);
+    box(0.655, 0.029, 0.385, bin, x, y + 0.28, 0.01, shelf, 0.008);
+    box(0.16, 0.04, 0.009, frameMat, x, y + 0.204, 0.196, shelf);
+    box(0.095, 0.03, 0.008, alu, x, y + 0.09, 0.196, shelf);
   }
 
   const lockup = add(new THREE.Group(), 10.03, 0, WALL + 0.035, utilityWall);
@@ -313,16 +349,10 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   box(0.18, 0.012, 0.092, glow({ color: 0xb6bbc0 }), 0, 2.63, 1.27, overhead);
   box(0.22, 0.034, 0.031, steel, 0, 0.22, 0.086, overhead);
 
-  /* the light a screen throws on the wall round it */
-  const spill = (w: number, h: number, x: number, y: number, z: number, parent: THREE.Object3D = room) => {
-    const m = glow({ color: 0x6fa9d8, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
-    m.alphaMap = shade.alphaMap;
-    return sheet(w * 1.9, h * 2.1, m, x, y, z, parent);
-  };
   /* a picture in a slim black frame with a white mount, behind glass */
-  const framed = (w: number, h: number, mount: number, picture: THREE.Material, x: number, y: number) => {
-    shadow(w, h, x, y);
-    const g = add(new THREE.Group(), x, y, WALL + 0.009, sideWall);
+  const framed = (w: number, h: number, mount: number, picture: THREE.Material, x: number, y: number, parent = sideWall) => {
+    shadow(w, h, x, y, parent);
+    const g = add(new THREE.Group(), x, y, WALL + 0.009, parent);
     const bar = 0.018, deep = 0.042;
     for (const [bw, bh, bx, by] of [[w + bar * 2, bar, 0, h / 2 + bar / 2], [w + bar * 2, bar, 0, -h / 2 - bar / 2], [bar, h, -w / 2 - bar / 2, 0], [bar, h, w / 2 + bar / 2, 0]])
       box(bw, bh, deep, frameMat, bx, by, deep / 2, g, 0.002).receiveShadow = false;
@@ -332,8 +362,55 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     return g;
   };
 
-  /* ---------- research: four papers, framed ---------- */
-  const papersAt: V3 = [6.1, 1.64, WALL];
+  const makeExhibitScreen = (page: ExhibitPage, parent: THREE.Group, width: number, height: number, depth: number): ExhibitScreen => {
+    const pixels = glow({
+      map: drawn(640, 360, (c) => {
+        c.fillStyle = "#e8edf3"; c.fillRect(0, 0, 640, 360);
+        c.fillStyle = "#28375a"; c.textAlign = "center"; c.textBaseline = "middle";
+        c.font = "700 34px system-ui";
+        c.fillText(EXHIBIT_PAGES[page].screenTitle, 320, 180, 590);
+      }),
+    });
+    sheet(width, height, pixels, 0, 0, depth, parent);
+    image(exhibitPreview(page, "wide"), (texture) => {
+      pixels.map?.dispose();
+      pixels.map = texture;
+      pixels.needsUpdate = true;
+      rebase(pixels, 0xffffff);
+    });
+    return {
+      center: parent.localToWorld(new THREE.Vector3(0, 0, depth)),
+      normal: new THREE.Vector3(0, 0, 1).transformDirection(parent.matrixWorld),
+      width,
+      height,
+      corners: [-1, 1].flatMap((x) => [-1, 1].map((y) =>
+        parent.localToWorld(new THREE.Vector3(x * width / 2, y * height / 2, depth))
+      )),
+    };
+  };
+
+  /* ---------- research display and framed publications ---------- */
+  const researchAt: V3 = [6.15, 1.50, WALL + 0.18];
+  const researchPageDisplay = add(new THREE.Group(), 0, 0, 0, sideWall);
+  researchPageDisplay.visible = false;
+  const posterWidth = 1.57, posterHeight = posterWidth * 9 / 16;
+  const posterX = 6.62;
+  const poster = add(new THREE.Group(), posterX, researchAt[1], WALL + 0.052, researchPageDisplay);
+  const mountMetal = lit({ ...finish.powderCoat, color: 0x5b646b, metalness: 0.46, roughness: 0.43 });
+  shadow(posterWidth + 0.13, posterHeight + 0.14, posterX, researchAt[1], researchPageDisplay);
+  for (const x of [-0.56, 0.56]) box(0.05, 0.63, 0.045, mountMetal, x, 0, -0.011, poster, 0.005);
+  box(posterWidth + 0.13, posterHeight + 0.13, 0.048, mountMetal, 0, 0, 0.023, poster, 0.009);
+  box(posterWidth + 0.034, posterHeight + 0.04, 0.01, frameMat, 0, 0, 0.05, poster, 0.003);
+  const researchScreen = makeExhibitScreen("research", poster, posterWidth, posterHeight, 0.057);
+  const posterGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xe0e8ee, roughness: 0.23, clearcoat: 0.8, transparent: true, opacity: 0.04, depthWrite: false,
+  });
+  sheet(posterWidth, posterHeight, posterGlass, 0, 0, 0.058, poster);
+  for (const x of [-0.817, 0.817]) for (const y of [-0.478, 0.478]) {
+    rod(0.008, 0.005, alu, x, y, 0.051, "z", poster);
+  }
+  rod(0.0033, 0.002, glow({ color: 0xaadead }), 0.73, -0.484, 0.052, "z", poster);
+
   data.papers.forEach((p, i) => {
     const tex = drawn(600, 800, (c) => {
       c.fillStyle = "#ffffff"; c.fillRect(0, 0, 600, 800);
@@ -346,55 +423,150 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       const label = p.status.toUpperCase(), w = c.measureText(label).width + 34;
       c.strokeRect(44, 700, w, 48); c.fillStyle = "#1b6aa0"; c.fillText(label, 61, 732);
     });
-    framed(0.47, 0.62, 0.032, lit({ ...finish.paper, map: tex, roughness: 0.94 }), papersAt[0] + (i - 1.5) * 0.59, papersAt[1]);
+    const x = 5.03 + (i % 2) * 0.417, y = i < 2 ? 1.866 : 1.322;
+    framed(0.352, 0.462, 0.025, lit({ ...finish.paper, map: tex, roughness: 0.94 }), x, y, researchPageDisplay);
   });
 
   /* ---------- hackathons: a badge on a lanyard for each result ---------- */
-  const awardsAt: V3 = [12.65, 1.62, WALL];
+  const awardsAt: V3 = [12.65, 1.72, WALL];
   {
-    const railY = 2.04, z = WALL + 0.05;
-    box(2.06, 0.03, 0.02, steel, awardsAt[0], railY, WALL + 0.012, sideWall);
-    const strap = lit({ ...finish.weave, map: finish.weave.bumpMap, color: ACCENT, roughness: 0.85 });
-    const sleeve = lit({ ...finish.plastic, color: 0x777f84, roughness: 0.45 });
-    const ribbon = new THREE.Shape();
-    ribbon.moveTo(0, 0);
-    ribbon.bezierCurveTo(0.027, -0.1, 0.047, -0.29, 0, -0.442);
-    ribbon.lineTo(0.012, -0.445);
-    ribbon.bezierCurveTo(0.062, -0.29, 0.04, -0.1, 0.013, 0);
-    ribbon.closePath();
-    const ribbonGeometry = new THREE.ExtrudeGeometry(ribbon, { bevelEnabled: false, depth: 0.0025, curveSegments: 12 });
-    const ribbonUV = ribbonGeometry.attributes.uv;
-    for (let i = 0; i < ribbonUV.count; i++) ribbonUV.setXY(i, ribbonUV.getX(i) / 0.04, ribbonUV.getY(i) / 0.44);
-    data.badges.forEach((b, i) => {
-      const x = awardsAt[0] + (i - (data.badges.length - 1) / 2) * 0.335, first = b.place === "1st";
-      rod(0.006, 0.07, alu, x, railY, z - 0.012, "z", sideWall);
-      const hang = add(new THREE.Group(), x, railY, z, sideWall);
-      hang.rotation.z = [0.02, -0.03, 0.012, -0.015, 0.03, -0.02][i % 6];
-      // the lanyard: two straps coming together at the clip
-      for (const s of [-1, 1]) {
-        const st = add(new THREE.Mesh(ribbonGeometry, strap), 0, 0, -0.001, hang);
-        st.scale.x = s;
-        st.castShadow = st.receiveShadow = true;
+    const railY = 2.03, z = WALL + 0.054, spacing = 0.239;
+    const railWidth = (data.badges.length - 1) * spacing + 0.27;
+    box(railWidth, 0.027, 0.025, steel, awardsAt[0], railY, WALL + 0.016, sideWall, 0.003);
+    for (const end of [-1, 1]) rod(0.005, 0.006, alu, awardsAt[0] + end * (railWidth / 2 - 0.026), railY, WALL + 0.031, "z", sideWall);
+    const woven = drawn(64, 320, (c) => {
+      c.fillStyle = "#ececea"; c.fillRect(0, 0, 64, 320);
+      c.fillStyle = "rgba(28,30,33,0.18)";
+      for (let x = 4; x < 61; x += 4) c.fillRect(x, 0, 1, 320);
+      c.strokeStyle = "rgba(45,48,52,0.13)";
+      for (let y = -64; y < 320; y += 6) { c.beginPath(); c.moveTo(0, y); c.lineTo(64, y + 42); c.stroke(); }
+      for (const x of [2, 60]) {
+        c.fillStyle = "rgba(15,18,23,0.29)"; c.fillRect(x, 0, 2, 320);
+        c.fillStyle = "rgba(255,255,255,0.52)";
+        for (let y = 3; y < 320; y += 5) c.fillRect(x + 1, y, 1.2, 2.5);
       }
-      box(0.022, 0.035, 0.006, alu, 0, -0.445, 0, hang);
-      const card = drawn(480, 660, (c) => {
-        c.fillStyle = "#ffffff"; c.fillRect(0, 0, 480, 660);
-        const g = c.createLinearGradient(0, 0, 480, 190);
-        g.addColorStop(0, first ? "#f3d36c" : "#e8ecef"); g.addColorStop(1, first ? "#c9962e" : "#aab3bb");
-        c.fillStyle = g; c.fillRect(0, 0, 480, 196);
-        c.fillStyle = first ? "#3f2c04" : "#262b30"; c.textAlign = "center";
-        c.font = `700 112px ${data.font}`; c.fillText(b.place, 240, 142);
-        c.fillStyle = "#14181c"; c.font = `600 40px ${data.font}`;
-        const y = wrap(c, b.event, 240, 276, 420, 50, 5);
-        c.fillStyle = "#5d646e"; c.font = `30px ${data.font}`;
-        c.fillText([b.year, b.note].filter(Boolean).join(" · "), 240, Math.max(y + 22, 600));
-        c.fillStyle = "#14181c"; c.fillRect(196, 16, 88, 14); // the slot the clip goes through
+    });
+    const pvc = lit({ ...finish.plastic, color: 0xb5b8b7, roughness: 0.58, transparent: true, opacity: 0.59, depthWrite: false });
+    const cover = lit({ color: 0xe4edf1, roughness: 0.24, transparent: true, opacity: 0.10, depthWrite: false });
+    const weld = lit({ ...finish.plastic, color: 0xc2c7c7, roughness: 0.49, transparent: true, opacity: 0.53, depthWrite: false });
+    const claspGeometry = new THREE.TorusGeometry(0.007, 0.0015, 8, 22);
+    const finishes = [
+      { ink: "#263b51", band: 0x3f536d, w: 0.163, h: 0.224, drop: 0.300, lean: -0.007, roll: 0.054 },
+      { ink: "#494064", band: 0x544b64, w: 0.151, h: 0.211, drop: 0.332, lean: 0.009, roll: -0.039 },
+      { ink: "#295159", band: 0x3f6264, w: 0.167, h: 0.218, drop: 0.293, lean: 0.005, roll: 0.025 },
+      { ink: "#394555", band: 0x414f5d, w: 0.155, h: 0.228, drop: 0.321, lean: -0.010, roll: -0.062 },
+      { ink: "#634148", band: 0x644850, w: 0.159, h: 0.211, drop: 0.302, lean: 0.009, roll: 0.046 },
+      { ink: "#4a5059", band: 0x4d555c, w: 0.167, h: 0.219, drop: 0.317, lean: -0.006, roll: -0.016 },
+    ];
+
+    data.badges.forEach((b, i) => {
+      const x = awardsAt[0] + (i - (data.badges.length - 1) / 2) * spacing;
+      const { ink, band, w, h, drop, lean, roll } = finishes[i % finishes.length];
+      rod(0.005, 0.041, alu, x, railY, z - 0.014, "z", sideWall);
+      rod(0.008, 0.004, alu, x, railY, z + 0.008, "z", sideWall);
+      const hang = add(new THREE.Group(), x, railY, z, sideWall);
+      const strap = lit({ ...finish.weave, bumpScale: 0.0005, map: woven, color: band, roughness: 0.92 });
+      for (const side of [-1, 1]) {
+        const width = side === -1 ? 0.016 : 0.018;
+        const folded = i % 3 === 1;
+        const points = [
+          [side * 0.006, 0.002, 0],
+          [side * (folded ? 0.012 : 0.018 + 0.002 * (i % 3)), -drop * 0.27, side * 0.006],
+          [lean + side * (folded ? 0.008 : 0.013), -drop * 0.70, 0.009 - side * 0.013],
+          [lean + side * 0.0035, -drop, 0.008],
+        ].map(([px, py, pz]) => new THREE.Vector3(px, py, pz));
+        const twist = folded && side === 1 ? 1.03 : side * (0.35 + 0.13 * ((i + 1) % 3));
+        const ribbon = lanyardRibbon(points, width, twist);
+        const webbing = add(new THREE.Mesh(ribbon, strap), 0, 0, 0, hang);
+        webbing.castShadow = webbing.receiveShadow = true;
+      }
+      box(0.023, 0.014, 0.006, steel, lean, -drop + 0.001, 0.008, hang, 0.002);
+      const swivel = add(new THREE.Mesh(claspGeometry, alu), lean, -drop - 0.010, 0.009, hang);
+      swivel.scale.set(0.71, 0.91, 1);
+      swivel.rotation.y = Math.PI * 0.23;
+      const clasp = add(new THREE.Mesh(claspGeometry, alu), lean, -drop - 0.027, 0.012, hang);
+      clasp.scale.set(0.83, 1.85, 1);
+      box(0.0032, 0.011, 0.0032, alu, lean + 0.006, -drop - 0.028, 0.013, hang, 0.001);
+
+      const slotY = h / 2 - 0.014, slotDrop = -drop - 0.039;
+      const badge = add(new THREE.Group(), lean, slotDrop, 0.009, hang);
+      badge.rotation.set(-0.08 + 0.035 * (i % 3), 0.08 * (i % 2 ? 1 : -1), roll);
+      const center = -slotY;
+      shadow(w, h, x + lean, railY + slotDrop + center, sideWall);
+      const sleeve = badgeSleeve(w, h, slotY);
+      add(new THREE.Mesh(sleeve.back, pvc), 0, center, -0.003, badge).renderOrder = 1;
+      add(new THREE.Mesh(sleeve.front, cover), 0, center, 0.0022, badge).renderOrder = 2;
+      add(new THREE.Mesh(sleeve.seal, weld), 0, center, 0.0028, badge).renderOrder = 3;
+
+      const insertW = w - 0.013, insertH = h - 0.034, paperY = center - 0.009;
+      const width = 520, height = Math.round(width * insertH / insertW);
+      const card = drawn(width, height, (c) => {
+        const header = Math.round(height * 0.415);
+        c.fillStyle = i % 2 ? "#eceae4" : "#f3f1ea"; c.fillRect(0, 0, width, height);
+        c.fillStyle = ink; c.fillRect(0, 0, width, header);
+        c.save();
+        c.beginPath(); c.rect(0, 0, width, header); c.clip();
+        c.strokeStyle = "rgba(240,245,245,0.14)"; c.lineWidth = 2;
+        for (let n = 0; n < 8; n++) {
+          c.beginPath(); c.ellipse(width + i * 13, header - 28, 64 + 17 * n, 42 + 12 * n, -0.57, 0, Math.PI * 2); c.stroke();
+        }
+        c.restore();
+        c.fillStyle = "#e6ebea";
+        if (b.year) { c.font = `500 30px ${data.font}`; c.fillText(b.year, 36, 48); }
+        const titleTop = b.year ? 72 : 38;
+        const titleSpace = header - titleTop - 16;
+        const words = b.event.toUpperCase().split(" ");
+        let titleLines: string[] = [], leading = 0;
+        for (let size = 51; size >= 29; size -= 2) {
+          c.font = `700 ${size}px ${data.font}`;
+          leading = size + 4;
+          titleLines = [""];
+          for (const word of words) {
+            const current = titleLines[titleLines.length - 1];
+            const next = current ? `${current} ${word}` : word;
+            if (current && c.measureText(next).width > width - 72) titleLines.push(word);
+            else titleLines[titleLines.length - 1] = next;
+          }
+          if (titleLines.length * leading <= titleSpace) break;
+        }
+        c.fillStyle = "#fffdf6";
+        c.textBaseline = "top";
+        titleLines.forEach((line, n) => c.fillText(line, 36, titleTop + n * leading, width - 72));
+        c.textBaseline = "alphabetic";
+        c.fillStyle = "#222b31";
+        c.font = `700 52px ${data.font}`;
+        c.fillText("Issam Alzouby", 36, height * 0.595);
+        c.fillStyle = "#afb2af"; c.fillRect(36, height * 0.675, width - 72, 2);
+        c.fillStyle = ink;
+        c.font = `700 38px ${data.font}`;
+        const place = b.place === "1st" ? "First place" : b.place === "2nd" ? "Second place" : b.place;
+        c.fillText(place, 36, height * 0.784);
+        if (b.note) {
+          c.fillStyle = "#525d63"; c.font = `500 28px ${data.font}`;
+          wrap(c, b.note, 36, height * 0.874, width - 72, 30, 2);
+        }
+        c.fillStyle = ink; c.fillRect(0, height - 15, width, 15);
       });
-      box(0.264, 0.358, 0.006, sleeve, 0, -0.635, 0.004, hang, 0.003);
-      sheet(0.25, 0.344, lit({ ...finish.paper, map: card, roughness: 0.87 }), 0, -0.635, 0.0074, hang);
-      sheet(0.25, 0.344, glass, 0, -0.635, 0.009, hang);
+      box(insertW, insertH, 0.0015, paper, 0, paperY, -0.0002, badge);
+      sheet(insertW, insertH, lit({ ...finish.paper, map: card, roughness: 0.89 }), 0, paperY, 0.0008, badge);
     });
   }
+
+  /* ---------- scanned workshop props ---------- */
+  const load = (name: string, done: (o: THREE.Object3D, size: THREE.Vector3, centre: THREE.Vector3) => void) =>
+    loader.load(`/models/garage/${name}/${name}.gltf`, (g) => {
+      const o = g.scene;
+      o.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+      const b = new THREE.Box3().setFromObject(o);
+      done(o, b.getSize(new THREE.Vector3()), b.getCenter(new THREE.Vector3()));
+    });
+  const stand = (name: string, x: number, y: number, z: number, turn = 0, done?: (o: THREE.Object3D) => void, parent: THREE.Object3D = room) => load(name, (o, size, centre) => {
+    const pivot = add(new THREE.Group(), x, y, z, parent);
+    pivot.rotation.y = turn;
+    o.position.set(-centre.x, -(centre.y - size.y / 2), -centre.z);
+    pivot.add(o);
+    done?.(pivot);
+  });
 
   /* ---------- the bench: timber frame, plywood top, pegboard above ---------- */
   const BENCH = { x: -2.35, w: 3.1, d: 0.72, h: 0.92 }, benchZ = WALL + BENCH.d / 2 + 0.03, topY = BENCH.h;
@@ -402,6 +574,11 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   const printerX = BENCH.x - 0.92;
   printer.group.rotation.y = 0.06;
   add(printer.group, printerX, topY, benchZ - 0.035, room);
+  const assemblyArea = {
+    bed: printer.group.localToWorld(printer.bed),
+    exit: printer.group.localToWorld(printer.exit),
+  };
+  const matZ = benchZ - 0.123, trayZ = benchZ - 0.17;
   {
     const ply = textures.load("/images/lab-room/plywood_diffuse.jpg");
     ply.colorSpace = THREE.SRGBColorSpace; ply.wrapS = ply.wrapT = THREE.RepeatWrapping; ply.repeat.set(3, 0.75); ply.anisotropy = 8;
@@ -436,114 +613,216 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     const cuttingMat = lit({ ...finish.rubber, color: 0x254749, roughness: 0.93 });
     const tray = lit({ ...finish.plastic, color: 0x303944, roughness: 0.65 });
     const matX = BENCH.x + 0.26;
-    box(0.69, 0.006, 0.43, cuttingMat, matX, topY + 0.003, benchZ + 0.1);
+    box(0.69, 0.006, 0.43, cuttingMat, matX, topY + 0.003, matZ);
     const matGrid = drawn(640, 400, (c) => {
       c.strokeStyle = "rgba(210, 237, 232, .21)";
       c.lineWidth = 1;
       for (let x = 0; x <= 640; x += 20) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 400); c.stroke(); }
       for (let y = 0; y <= 400; y += 20) { c.beginPath(); c.moveTo(0, y); c.lineTo(640, y); c.stroke(); }
     });
-    const grid = sheet(0.68, 0.42, new THREE.MeshBasicMaterial({ map: matGrid, transparent: true, depthWrite: false }), matX, topY + 0.0065, benchZ + 0.1);
+    const grid = sheet(0.68, 0.42, new THREE.MeshBasicMaterial({ map: matGrid, transparent: true, depthWrite: false }), matX, topY + 0.0065, matZ);
     grid.rotation.x = -Math.PI / 2;
     const trayX = BENCH.x + 1.04;
-    box(0.25, 0.012, 0.18, tray, trayX, topY + 0.006, benchZ + 0.11);
+    box(0.25, 0.012, 0.18, tray, trayX, topY + 0.006, trayZ);
     for (const side of [-1, 1]) {
-      box(0.25, 0.022, 0.012, tray, trayX, topY + 0.016, benchZ + 0.11 + side * 0.084);
-      box(0.012, 0.022, 0.16, tray, trayX + side * 0.119, topY + 0.016, benchZ + 0.11);
+      box(0.25, 0.022, 0.012, tray, trayX, topY + 0.016, trayZ + side * 0.084);
+      box(0.012, 0.022, 0.16, tray, trayX + side * 0.119, topY + 0.016, trayZ);
     }
     for (let i = 0; i < 5; i++) {
-      const screw = rod(0.007, 0.04, alu, trayX - 0.08 + i * 0.035, topY + 0.017, benchZ + 0.08, "z");
+      const screw = rod(0.007, 0.04, alu, trayX - 0.08 + i * 0.035, topY + 0.017, trayZ - 0.03, "z");
       screw.rotation.y = i * 0.12;
     }
-    // The perforated face sits in front of a dark recess behind the hanging tools.
-    const pegs = drawn(64, 64, (c) => {
-      c.fillStyle = "#ffffff"; c.fillRect(0, 0, 64, 64);
-      c.fillStyle = "#b0b0b0"; c.beginPath(); c.arc(32, 32, 9, 0, Math.PI * 2); c.fill();
-      c.globalCompositeOperation = "destination-out";
-      c.beginPath(); c.arc(32, 32, 6.5, 0, Math.PI * 2); c.fill();
-    });
-    pegs.wrapS = pegs.wrapT = THREE.RepeatWrapping; pegs.repeat.set(58, 32);
-    box(1.46, 0.8, 0.01, trim, BENCH.x + 0.47, 1.65, WALL + 0.01);
-    const board = lit({ ...finish.powderCoat, color: 0x303538, roughness: 0.68, metalness: 0.3, map: pegs, alphaTest: 0.5 });
-    sheet(1.46, 0.8, board, BENCH.x + 0.47, 1.65, WALL + 0.029).receiveShadow = true;
-    for (const offset of [-0.73, 0.73]) box(0.012, 0.814, 0.026, steel, BENCH.x + 0.47 + offset, 1.65, WALL + 0.017);
-    for (const offset of [-0.401, 0.401]) box(1.46, 0.012, 0.026, steel, BENCH.x + 0.47, 1.65 + offset, WALL + 0.017);
-  }
-  /* Scanned models. `hang` stands a tool up against the pegboard whatever way round its file
-     has it: longest side vertical, thinnest side toward the wall. */
-  const load = (name: string, done: (o: THREE.Object3D, size: THREE.Vector3, centre: THREE.Vector3) => void) =>
-    loader.load(`/models/garage/${name}/${name}.gltf`, (g) => {
-      const o = g.scene;
-      o.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-      const b = new THREE.Box3().setFromObject(o);
-      done(o, b.getSize(new THREE.Vector3()), b.getCenter(new THREE.Vector3()));
-    });
-  const hang = (name: string, x: number, y: number, roll = 0, flip = false) => load(name, (o, size, centre) => {
-    const s = size.toArray(), order = [0, 1, 2].sort((p, r) => s[r] - s[p]); // longest, middle, thinnest
-    const axis = (k: number) => new THREE.Vector3().setComponent(k, 1);
-    const up = axis(order[0]).multiplyScalar(flip ? -1 : 1), out = axis(order[2]), across = new THREE.Vector3().crossVectors(up, out);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, out)).invert();
-    const pivot = add(new THREE.Group(), x, y, WALL + 0.03 + s[order[2]] / 2);
-    pivot.rotation.z = roll;
-    o.quaternion.copy(turn);
-    o.position.copy(centre).applyQuaternion(turn).negate();
-    pivot.add(o);
-  });
-  const stand = (name: string, x: number, y: number, z: number, turn = 0, done?: (o: THREE.Object3D) => void, parent: THREE.Object3D = room) => load(name, (o, size, centre) => {
-    const pivot = add(new THREE.Group(), x, y, z, parent);
-    pivot.rotation.y = turn;
-    o.position.set(-centre.x, -(centre.y - size.y / 2), -centre.z);
-    pivot.add(o);
-    done?.(pivot);
-  });
-  hang("combination_wrench", BENCH.x - 0.1, 1.72);
-  hang("ratchet_wrench", BENCH.x + 0.08, 1.76, 0, true);
-  hang("pliers", BENCH.x + 0.26, 1.8, 0, true);
-  hang("tongue_groove_pliers", BENCH.x + 0.44, 1.76, 0, true);
-  hang("screwdrivers_02", BENCH.x + 0.68, 1.74);
-  hang("measuring_tape_01", BENCH.x + 1, 1.84, 0.05);
-  stand("Drill_01", BENCH.x + 0.91, topY, benchZ + 0.08, 0.5);
-  stand("circuit_board", BENCH.x + 0.26, topY, benchZ + 0.05, -0.25, (p) => p.scale.setScalar(0.8));
-  stand("desk_lamp_arm_01", BENCH.x - 0.42, topY, benchZ - 0.22, 2.3, (p) => p.scale.setScalar(0.52));
 
-  /* ---------- the tool, on the wall screen over the bench ---------- */
+    const columns = 14, rows = 14, pitch = 0.058, gap = 0.021;
+    const panelWidth = columns * pitch, panelHeight = rows * pitch;
+    const pegboard = add(new THREE.Group(), BENCH.x + 0.27, 1.695, WALL + 0.078);
+    pegboard.name = "Workbench pegboard";
+    const holeX = (bay: number, col: number) => bay * (panelWidth + gap) / 2 + (col + 0.5) * pitch - panelWidth / 2;
+    const holeY = (row: number) => (row + 0.5) * pitch - panelHeight / 2;
+    const boardFace = lit({ ...finish.powderCoat, color: 0x637580, roughness: 0.74, metalness: 0.32 });
+    const boardEdge = lit({ ...finish.aluminum, color: 0x596975, roughness: 0.61, metalness: 0.48 });
+    const panelGeometry = perforatedPanel(columns, rows, pitch);
+    shadow(2 * panelWidth + gap, panelHeight, pegboard.position.x, pegboard.position.y, room);
+    for (const bay of [-1, 1]) {
+      const center = bay * (panelWidth + gap) / 2;
+      const panel = add(new THREE.Mesh(panelGeometry, [boardFace, boardEdge]), center, 0, 0, pegboard);
+      panel.receiveShadow = true;
+      // Folded edges and wall spacers leave a recess behind the open bores.
+      box(panelWidth - 0.014, panelHeight - 0.014, 0.01, trim, center, 0, -0.062, pegboard);
+      for (const side of [-1, 1]) {
+        const x = center + side * (panelWidth / 2 + 0.001);
+        const y = side * (panelHeight / 2 + 0.001);
+        box(0.016, panelHeight + 0.018, 0.05, boardEdge, x, 0, -0.022, pegboard, 0.003);
+        box(panelWidth - 0.013, 0.016, 0.05, boardEdge, center, y, -0.022, pegboard, 0.003);
+        for (const end of [-1, 1]) {
+          const footX = center + end * (panelWidth / 2 - 0.052);
+          const footY = side * (panelHeight / 2 - 0.048);
+          rod(0.025, 0.052, steel, footX, footY, -0.052, "z", pegboard);
+          rod(0.011, 0.006, alu, footX, footY, 0.002, "z", pegboard);
+          box(0.011, 0.0028, 0.001, steel, footX, footY, 0.0055, pegboard);
+        }
+      }
+    }
+
+    // Place each scanned tool against its hook using the asset's own dimensions.
+    const hangTool = (name: string, x: number, y: number, lead: number, flip: boolean) => load(name, (o, size, centre) => {
+      const dimensions = size.toArray();
+      const [longest, , thinnest] = [0, 1, 2].sort((a, b) => dimensions[b] - dimensions[a]);
+      const up = new THREE.Vector3().setComponent(longest, flip ? -1 : 1);
+      const out = new THREE.Vector3().setComponent(thinnest, 1);
+      const across = new THREE.Vector3().crossVectors(up, out);
+      const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, out)).invert();
+      o.quaternion.copy(turn);
+      o.position.copy(centre).applyQuaternion(turn).negate();
+      const pivot = add(new THREE.Group(), x, y + lead - dimensions[longest] / 2, 0.027 + dimensions[thinnest] / 2, pegboard);
+      pivot.add(o);
+    });
+    const toolRow = holeY(10);
+    const hooks = [
+      { name: "combination_wrench", col: 2, lead: 0.055, spread: 0.018, flip: false },
+      { name: "ratchet_wrench", col: 5, lead: 0.048, spread: 0.017, flip: false },
+      { name: "pliers", col: 8, lead: 0.051, spread: 0.021, flip: false },
+      { name: "tongue_groove_pliers", col: 11, lead: 0.060, spread: 0.025, flip: true },
+    ];
+    for (const { name, col, lead, spread, flip } of hooks) {
+      const x = holeX(-1, col);
+      box(0.079, 0.024, 0.017, steel, x, toolRow, 0.008, pegboard, 0.003);
+      for (const side of [-1, 1]) {
+        rod(0.005, 0.058, alu, x + side * spread, toolRow, 0.04, "z", pegboard);
+        rod(0.005, 0.014, alu, x + side * spread, toolRow + 0.004, 0.066, "y", pegboard);
+      }
+      hangTool(name, x, toolRow, lead, flip);
+    }
+
+    const screwdriverX = holeX(1, 2), screwdriverY = holeY(7);
+    box(0.17, 0.034, 0.049, steel, screwdriverX, screwdriverY, 0.023, pegboard, 0.006);
+    for (const x of [-0.037, 0.037]) {
+      box(0.032, 0.017, 0.02, alu, screwdriverX + x, screwdriverY, 0.051, pegboard, 0.003);
+    }
+    hangTool("screwdrivers_02", screwdriverX, screwdriverY, 0.074, true);
+
+    const socketRail = add(new THREE.Group(), holeX(-1, 6), holeY(3), 0, pegboard);
+    box(0.545, 0.033, 0.017, steel, 0, -0.002, 0.008, socketRail, 0.003);
+    box(0.545, 0.014, 0.067, steel, 0, -0.008, 0.041, socketRail, 0.003);
+    for (const x of [-0.245, 0.245]) rod(0.008, 0.006, alu, x, 0.002, 0.018, "z", socketRail);
+    for (let i = 0; i < 7; i++) {
+      const r = 0.016 + 0.0016 * i, h = 0.036 + 0.003 * i;
+      const section = [[0, 0], [r * 0.88, 0], [r, 0.005], [r, h - 0.004], [r * 0.91, h], [r * 0.62, h], [r * 0.62, h - 0.013], [0, h - 0.013]];
+      const socket = new THREE.Mesh(new THREE.LatheGeometry(section.map(([x, y]) => new THREE.Vector2(x, y)), 16), alu);
+      add(socket, (i - 3) * 0.067, -0.001, 0.044, socketRail);
+      socket.castShadow = socket.receiveShadow = true;
+    }
+
+    const boardShelf = (x: number, top: number, width: number, depth: number) => {
+      box(width, 0.026, depth, [plyEdge, plyEdge, pine, pine, plyEdge, plyEdge], x, top - 0.013, depth / 2 + 0.005, pegboard, 0.003);
+      box(width, 0.024, 0.011, steel, x, top - 0.004, depth + 0.006, pegboard, 0.002);
+      const run = depth - 0.038, drop = 0.084;
+      for (const side of [-1, 1]) {
+        const bracketX = x + side * (width / 2 - 0.064);
+        box(0.031, 0.123, 0.014, steel, bracketX, top - 0.077, 0.007, pegboard, 0.002);
+        const brace = box(0.024, 0.017, Math.hypot(run, drop), boardEdge, bracketX, top - 0.072, 0.019 + run / 2, pegboard, 0.002);
+        brace.rotation.x = -Math.atan2(drop, run);
+        rod(0.009, 0.006, alu, bracketX, top - 0.113, 0.016, "z", pegboard);
+      }
+    };
+
+    const supplyShelfY = 0.153;
+    boardShelf(0.416, supplyShelfY, 0.70, 0.18);
+    for (const [i, label] of ["M3", "M4", "M5"].entries()) {
+      const x = 0.416 + (i - 1) * 0.198, y = supplyShelfY, z = 0.087;
+      const bin = bins[i];
+      box(0.18, 0.014, 0.136, bin, x, y + 0.007, z, pegboard, 0.002);
+      box(0.18, 0.080, 0.008, bin, x, y + 0.049, z - 0.064, pegboard, 0.002);
+      box(0.18, 0.047, 0.010, bin, x, y + 0.031, z + 0.063, pegboard, 0.002);
+      for (const side of [-1, 1]) box(0.008, 0.069, 0.124, bin, x + side * 0.086, y + 0.042, z, pegboard, 0.002);
+      const ink = drawn(144, 48, (c) => {
+        c.fillStyle = "#eeeddf"; c.fillRect(0, 0, 144, 48);
+        c.font = "700 34px monospace"; c.textAlign = "center";
+        c.fillStyle = "#27333a"; c.fillText(label, 72, 36);
+      });
+      sheet(0.061, 0.020, lit({ ...finish.paper, map: ink, roughness: 0.9 }), x, y + 0.031, z + 0.069, pegboard);
+    }
+
+    const lowerShelfY = -0.237;
+    boardShelf(0.491, lowerShelfY, 0.49, 0.20);
+    stand("measuring_tape_01", 0.365, lowerShelfY, 0.102, -0.28, undefined, pegboard);
+    const bitsX = 0.611, bitsZ = 0.106;
+    box(0.177, 0.042, 0.09, tray, bitsX, lowerShelfY + 0.021, bitsZ, pegboard, 0.005);
+    for (let i = 0; i < 6; i++) {
+      const length = 0.035 + i * 0.009;
+      const x = bitsX + (i - 2.5) * 0.023;
+      rod(0.0035 + i * 0.00055, length, alu, x, lowerShelfY + 0.039 + length / 2, bitsZ, "y", pegboard);
+    }
+  }
+  stand("Drill_01", BENCH.x + 0.88, topY, benchZ - 0.245, 0.5);
+  stand("circuit_board", BENCH.x + 0.26, topY + 0.006, matZ, -0.25, (p) => p.scale.setScalar(0.8));
+  stand("desk_lamp_arm_01", BENCH.x - 0.55, topY, benchZ - 0.22, 2.3, (p) => p.scale.setScalar(0.52));
+
+  /* ---------- the tool, on the wall-mounted TV ---------- */
   const screenAt: V3 = [1.98, 1.67, WALL];
   const screenMat = glow({ color: 0x15181c });
   {
-    const W = 1.24, H = 0.7;
-    spill(W, H, screenAt[0], screenAt[1], WALL + 0.006);
-    box(W + 0.03, H + 0.03, 0.035, steel, screenAt[0], screenAt[1], WALL + 0.045, room, 0.005);
-    sheet(W, H, screenMat, screenAt[0], screenAt[1], WALL + 0.064);
-    sheet(W, H, glass, screenAt[0], screenAt[1], WALL + 0.066);
+    const W = 1.24, H = W * 9 / 16, rim = 0.016, chin = 0.033;
+    const frameW = W + rim * 2, frameH = H + rim + chin, frameY = (rim - chin) / 2;
+    const tv = add(new THREE.Group(), ...screenAt);
+    tv.name = "Wall-mounted TV";
+    const casing = lit({ ...finish.plastic, color: 0x171b1e, roughness: 0.72 });
+    const aluminum = lit({ ...finish.aluminum, color: 0x343a40, metalness: 0.68, roughness: 0.39 });
+    const black = lit({ color: 0x090b0d, roughness: 0.81 });
+    shadow(frameW, frameH, screenAt[0], screenAt[1] + frameY, room);
+
+    box(0.45, 0.24, 0.023, steel, 0, 0.02, 0.022, tv, 0.004);
+    for (const x of [-0.17, 0.17]) box(0.035, 0.33, 0.045, steel, x, -0.005, 0.055, tv, 0.003);
+    box(W - 0.14, H - 0.098, 0.056, casing, 0, -0.028, 0.094, tv, 0.013);
+    box(frameW, frameH, 0.029, casing, 0, frameY, 0.126, tv, 0.006);
+
+    // The panel sits behind an aluminum lip and a slightly thicker lower speaker bar.
+    const bezelZ = 0.151;
+    box(frameW, rim, 0.018, aluminum, 0, H / 2 + rim / 2, bezelZ, tv, 0.003);
+    for (const x of [-1, 1]) box(rim, H, 0.018, aluminum, x * (W + rim) / 2, 0, bezelZ, tv, 0.002);
+    const chinY = -(H + chin) / 2;
+    box(frameW, chin, 0.021, aluminum, 0, chinY, bezelZ, tv, 0.004);
+    box(W - 0.40, 0.0025, 0.002, casing, 0, chinY - 0.011, 0.162, tv);
+
+    const grille = drawn(472, 34, (c) => {
+      for (const y of [12, 24]) {
+        for (let x = 6; x < 469; x += 10) {
+          c.fillStyle = "rgba(7,9,11,0.88)";
+          c.beginPath(); c.arc(x + (y === 24 ? 3 : 0), y, 2.5, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = "rgba(181,187,191,0.22)";
+          c.beginPath(); c.arc(x + (y === 24 ? 3 : 0), y, 3.2, 0.15, Math.PI - 0.12); c.stroke();
+        }
+      }
+    });
+    const speaker = lit({ map: grille, transparent: true, depthWrite: false, roughness: 0.76 });
+    for (const x of [-0.397, 0.397]) sheet(0.285, 0.019, speaker, x, chinY, 0.1625, tv);
+    box(0.055, 0.011, 0.008, black, 0.553, chinY + 0.001, 0.16, tv, 0.002);
+    rod(0.0027, 0.0012, glow({ color: 0xb5daee }), 0.567, chinY + 0.001, 0.165, "z", tv);
+
+    for (const y of [-0.177, -0.207, -0.237]) {
+      box(0.002, 0.015, 0.023, aluminum, -(W - 0.14) / 2, y, 0.091, tv);
+      box(0.002, 0.009, 0.017, black, -(W - 0.14) / 2 - 0.0015, y, 0.091, tv);
+    }
+    const wiring = new THREE.CatmullRomCurve3([
+      [-0.22, -0.23, 0.063], [-0.239, -0.37, 0.075], [-0.224, -0.434, 0.048], [-0.205, -0.478, 0.021],
+    ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    add(new THREE.Mesh(new THREE.TubeGeometry(wiring, 20, 0.0036, 8), trim), 0, 0, 0, tv);
+    box(0.019, 0.39, 0.016, casing, -0.205, -0.666, 0.017, tv, 0.002);
+    box(0.058, 0.073, 0.024, casing, -0.205, -0.878, 0.013, tv, 0.003);
+
+    const tvGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x9eacbb, roughness: 0.12, metalness: 0.35, clearcoat: 0.75, clearcoatRoughness: 0.095,
+      transparent: true, opacity: 0.14, depthWrite: false,
+    });
+    sheet(W, H, screenMat, 0, 0, 0.147, tv);
+    sheet(W, H, tvGlass, 0, 0, 0.152, tv);
     image(data.screen, (t) => {
       const img = t.image as { width: number; height: number };
       t.wrapT = THREE.ClampToEdgeWrapping;
       t.repeat.set(1, (img.width * (H / W)) / img.height); // one screen's worth of a long page
       t.offset.set(0, 1 - t.repeat.y);
-      screenMat.map = t; screenMat.needsUpdate = true; rebase(screenMat, 0xffffff);
+      screenMat.map = t; screenMat.needsUpdate = true; rebase(screenMat, 0xe7ebef);
     });
-  }
-
-  /* ---------- selected work, on the standing display ---------- */
-  const projectsAt: V3 = [3.78, 1.02, WALL + 0.42];
-  const slideMat = glow({ color: 0x15181c }), slides: THREE.Texture[] = [], captions: THREE.Texture[] = [];
-  const captionMat = glow({ transparent: true });
-  {
-    ground(0.7, 0.5, projectsAt[0], WALL + 0.44);
-    const k = add(new THREE.Group(), projectsAt[0], 0, WALL + 0.42);
-    k.rotation.y = -0.12;
-    const white = lit({ ...finish.powderCoat, color: 0xeef1f3, roughness: 0.49 });
-    box(0.66, 0.03, 0.42, white, 0, 0.015, 0, k, 0.007);
-    box(0.62, 1.74, 0.07, white, 0, 0.9, 0, k, 0.009);
-    box(0.56, 1.04, 0.008, lit({ ...finish.plastic, color: 0x06080a, roughness: 0.28 }), 0, 1.2, 0.038, k, 0.002);
-    sheet(0.52, 0.78, slideMat, 0, 1.3, 0.045, k);
-    sheet(0.52, 0.14, captionMat, 0, 0.82, 0.045, k);
-    sheet(0.56, 1.04, glass, 0, 1.2, 0.048, k);
-    data.work.forEach((w, i) => {
-      image(w.src, (t) => { cover(t, 0.52 / 0.78); slides[i] = t; if (i === 0) { slideMat.map = t; slideMat.needsUpdate = true; rebase(slideMat, 0xffffff); } });
-      captions[i] = drawn(520, 140, (c) => { c.clearRect(0, 0, 520, 140); c.fillStyle = "#ffffff"; c.font = `600 44px ${data.font}`; c.fillText(w.title, 6, 62); c.fillStyle = "#9aa3ad"; c.font = `28px ${data.font}`; c.fillText(`${i + 1} of ${data.work.length}`, 6, 112); });
-    });
-    captionMat.map = captions[0];
   }
 
   /* ---------- photos: a grid of framed prints ---------- */
@@ -588,38 +867,143 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     stand("metal_tool_chest", cabinetAt[0], 0.96, WALL + 0.3, 0, undefined, sideWall);
   }
 
-  /* ---------- presentations, pinned to the whiteboard ---------- */
-  const talksAt: V3 = [8.65, 1.56, WALL];
-  {
-    const W = 1.66, H = 0.62, b = add(new THREE.Group(), talksAt[0], talksAt[1], WALL + 0.02, sideWall);
-    shadow(W, H, talksAt[0], talksAt[1]);
-    box(W + 0.05, H + 0.05, 0.02, alu, 0, 0, 0, b);
-    sheet(W, H, lit({ ...finish.plastic, color: 0xf7f8f9, roughness: 0.27 }), 0, 0, 0.011, b);
-    box(W * 0.6, 0.02, 0.06, alu, 0, -H / 2 - 0.02, 0.03, b);
-    const magnet = lit({ ...finish.plastic, color: ACCENT, roughness: 0.49 });
-    data.talks.slice(0, 3).forEach((t, i) => {
-      const card = drawn(560, 400, (c) => {
-        c.fillStyle = "#ffffff"; c.fillRect(0, 0, 560, 400);
-        c.fillStyle = "#1b6aa0"; c.font = `600 28px ${data.font}`; c.fillText(t.date, 36, 64);
-        c.fillStyle = "#14181c"; c.font = `600 40px ${data.font}`; wrap(c, t.title, 36, 132, 490, 50, 5);
-      });
-      const x = (i - 1) * 0.51, y = [0.0, -0.02, 0.01][i];
-      const s = sheet(0.44, 0.314, lit({ ...finish.paper, map: card, roughness: 0.91 }), x, y, 0.017, b);
-      s.rotation.x = -0.024;
-      s.rotation.z = [-0.02, 0.012, 0.025][i];
-      rod(0.016, 0.009, magnet, x, y + 0.13, 0.022, "z", b);
-    });
+  /* ---------- classroom smart board ---------- */
+  const boardWidth = 2.08, boardHeight = boardWidth * 9 / 16;
+  const boardAt: V3 = [8.65, 1.56, WALL + 0.12];
+  const board = add(new THREE.Group(), ...boardAt, sideWall);
+  const caseWidth = boardWidth + 0.106, caseHeight = boardHeight + 0.134;
+  const rear = lit({ ...finish.powderCoat, color: 0x3d454c, metalness: 0.5, roughness: 0.44 });
+  const displayBlack = lit({ ...finish.plastic, color: 0x0b1014, roughness: 0.48 });
+  const bezel = lit({ ...finish.plastic, color: 0x161d23, roughness: 0.43 });
+  shadow(caseWidth, caseHeight, boardAt[0], boardAt[1] - 0.03, sideWall);
+  for (const x of [-0.55, 0.55]) {
+    box(0.065, 0.9, 0.065, steel, x, 0, -0.083, board, 0.007);
+    rod(0.013, 0.012, alu, x, -0.4, -0.046, "z", board);
   }
+  box(caseWidth - 0.07, caseHeight - 0.054, 0.084, rear, 0, -0.033, -0.033, board, 0.016);
+  box(caseWidth, caseHeight, 0.041, bezel, 0, -0.02, 0.017, board, 0.013);
+  box(boardWidth + 0.046, boardHeight + 0.042, 0.01, displayBlack, 0, 0, 0.041, board, 0.006);
+
+  const screenDepth = 0.049;
+  const presentationScreen = makeExhibitScreen("presentations", board, boardWidth, boardHeight, screenDepth);
+  const displayGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xcfdfef, metalness: 0.17, roughness: 0.17,
+    clearcoat: 0.8, transparent: true, opacity: 0.06, depthWrite: false,
+  });
+  sheet(boardWidth, boardHeight, displayGlass, 0, 0, screenDepth + 0.001, board);
+  const chin = -boardHeight / 2 - 0.049;
+  box(caseWidth - 0.037, 0.061, 0.017, rear, 0, chin, 0.039, board, 0.007);
+  const grille = drawn(256, 32, (c) => {
+    c.fillStyle = "#14181b";
+    for (const y of [11, 21]) for (let x = 6; x < 250; x += 8) {
+      c.beginPath(); c.arc(x, y, 2.15, 0, Math.PI * 2); c.fill();
+    }
+  });
+  const perforations = lit({ map: grille, transparent: true, depthWrite: false, roughness: 0.78 });
+  for (const x of [-0.68, 0.6]) sheet(0.45, 0.037, perforations, x, chin, 0.049, board);
+  for (let i = 0; i < 3; i++) rod(0.006, 0.003, alu, 0.9 + i * 0.026, chin, 0.049, "z", board);
+  rod(0.0032, 0.003, glow({ color: 0x7bd7be }), 0.991, chin, 0.049, "z", board);
+  rod(0.006, 0.002, displayBlack, 0, boardHeight / 2 + 0.023, 0.041, "z", board);
+
+  const trayY = chin - 0.083;
+  box(0.78, 0.016, 0.104, alu, 0, trayY, 0.05, board, 0.005);
+  box(0.76, 0.008, 0.074, bezel, 0, trayY + 0.011, 0.056, board, 0.003);
+  box(0.78, 0.015, 0.011, rear, 0, trayY + 0.007, 0.1, board, 0.004);
+  for (const [index, x] of [-0.23, 0.06].entries()) {
+    rod(0.008, 0.17, index ? alu : bezel, x, trayY + 0.023, 0.058, "x", board);
+    rod(0.007, 0.021, displayBlack, x + 0.083, trayY + 0.023, 0.058, "x", board);
+  }
+  const cableRun = new THREE.CatmullRomCurve3([
+    [0.71, chin - 0.005, -0.045], [0.75, chin - 0.081, -0.064],
+    [0.79, chin - 0.158, -0.086], [0.79, 0.07 - boardAt[1], -0.086],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  add(new THREE.Mesh(new THREE.TubeGeometry(cableRun, 24, 0.0047, 8), displayBlack), 0, 0, 0, board);
+
+  /* ---------- lecture projection screen ---------- */
+  const speakingAt: V3 = [17.83, 1.58, WALL + 0.13];
+  const speakingPageDisplay = add(new THREE.Group(), 0, 0, 0, sideWall);
+  speakingPageDisplay.visible = false;
+  const drop = add(new THREE.Group(), ...speakingAt, speakingPageDisplay);
+  const fabricWidth = 2.13, fabricHeight = fabricWidth * 9 / 16;
+  const cloth = lit({ ...finish.paper, color: 0xdddfdb, roughness: 0.98 });
+  const casing = lit({ ...finish.powderCoat, color: 0xc8cbd0, metalness: 0.37, roughness: 0.57 });
+  shadow(fabricWidth + 0.2, fabricHeight + 0.24, speakingAt[0], speakingAt[1], speakingPageDisplay);
+  const rollerY = fabricHeight / 2 + 0.116;
+  for (const x of [-0.925, 0.925]) {
+    box(0.033, 0.12, 0.155, steel, x, rollerY, -0.043, drop, 0.004);
+    box(0.012, 0.037, 0.109, alu, x, rollerY - 0.04, -0.065, drop, 0.003);
+  }
+  box(fabricWidth + 0.235, 0.077, 0.119, casing, 0, rollerY, 0.039, drop, 0.018);
+  box(fabricWidth + 0.123, 0.009, 0.020, displayBlack, 0, rollerY - 0.039, 0.076, drop, 0.002);
+  sheet(fabricWidth + 0.103, fabricHeight + 0.147, cloth, 0, 0.024, 0.074, drop);
+  const speakingScreen = makeExhibitScreen("speaking", drop, fabricWidth, fabricHeight, 0.076);
+  for (const x of [-1, 1]) {
+    box(0.016, fabricHeight + 0.147, 0.005, displayBlack, x * (fabricWidth / 2 + 0.043), 0.026, 0.075, drop);
+  }
+  const barY = -fabricHeight / 2 - 0.052;
+  rod(0.014, fabricWidth + 0.151, bezel, 0, barY, 0.074, "x", drop);
+  const pull = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.003, 8, 20), alu);
+  pull.scale.set(0.7, 1, 1);
+  add(pull, 0, barY - 0.035, 0.075, drop);
+  rod(0.0025, 0.025, displayBlack, 0, barY - 0.014, 0.071, "y", drop);
+
+  const projector = add(new THREE.Group(), 0, 1.115, 0.73, drop);
+  rod(0.018, 0.27, steel, 0, 0.14, 0, "y", projector);
+  box(0.29, 0.089, 0.219, casing, 0, 0, 0, projector, 0.018);
+  box(0.102, 0.029, 0.032, displayBlack, 0, -0.035, -0.093, projector, 0.006);
+  rod(0.012, 0.004, glow({ color: 0xb2cbf3 }), 0, -0.035, -0.111, "z", projector);
+  for (const x of [-0.114, -0.099, 0.099, 0.114]) {
+    box(0.0038, 0.025, 0.003, bezel, x, -0.006, 0.11, projector);
+  }
+
+  const lecternX = speakingAt[0] - 1.27;
+  const lectern = add(new THREE.Group(), lecternX, 0, WALL + 0.38, speakingPageDisplay);
+  ground(0.49, 0.42, lecternX, WALL + 0.38, 0.61, speakingPageDisplay);
+  box(0.49, 0.052, 0.37, mountMetal, 0, 0.026, 0, lectern, 0.012);
+  box(0.285, 0.915, 0.251, mountMetal, 0, 0.497, 0.024, lectern, 0.011);
+  box(0.211, 0.722, 0.016, pine, 0, 0.515, 0.157, lectern, 0.005);
+  box(0.46, 0.05, 0.343, pine, 0, 0.978, 0, lectern, 0.012).rotation.x = 0.13;
+  const neck = new THREE.CatmullRomCurve3([
+    [-0.07, 1.001, -0.105], [-0.07, 1.135, -0.105], [-0.052, 1.236, -0.053], [-0.031, 1.242, 0.004],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  add(new THREE.Mesh(new THREE.TubeGeometry(neck, 23, 0.005, 8), displayBlack), 0, 0, 0, lectern);
+  rod(0.013, 0.035, bezel, -0.031, 1.242, 0.014, "z", lectern);
+
+  const researchBrowse = add(new THREE.Group(), researchAt[0], 0, WALL + 0.055, sideWall);
+  const speakingBrowse = add(new THREE.Group(), speakingAt[0], 0, WALL, sideWall);
+  const browseExhibits = buildBrowseExhibits(researchBrowse, speakingBrowse, { lit, glow, drawn });
+
+  function setBrowseLayout(section: BrowseSection, layout: number) {
+    browseExhibits.setLayout(section, layout);
+    if (section === "speaking") speakingPageDisplay.visible = layout === 1;
+  }
+
+  function showPageScreen(page: ExhibitPage) {
+    if (page === "research") {
+      researchBrowse.visible = false;
+      researchPageDisplay.visible = true;
+    } else if (page === "speaking") {
+      speakingBrowse.visible = false;
+      speakingPageDisplay.visible = true;
+    }
+  }
+
+  const exhibitScreens = {
+    research: researchScreen,
+    presentations: presentationScreen,
+    speaking: speakingScreen,
+  };
 
   // The camera stops follow the existing page order. Each shot is framed in wall-local coordinates.
   const exhibits = [
-    { target: screenAt, width: 1.52, height: 0.92, parent: room },
-    { target: projectsAt, width: 0.88, height: 1.95, parent: room },
-    { target: papersAt, width: 2.42, height: 0.86, parent: sideWall },
-    { target: awardsAt, width: 2.22, height: 1.1, parent: sideWall },
+    { target: screenAt, width: 1.52, height: 0.92, parent: room, wideOffset: 0.235 },
+    { target: projectsAt, width: 2.77, height: 1.83, parent: utilityWall },
+    { target: researchAt, width: 2.66, height: 1.19, parent: sideWall },
+    { target: awardsAt, width: 1.65, height: 0.92, parent: sideWall },
     { target: photosAt, width: 2.1, height: 1.12, parent: sideWall },
     { target: cabinetAt, width: 1.36, height: 1.4, parent: sideWall },
-    { target: talksAt, width: 1.9, height: 0.85, parent: sideWall },
+    { target: boardAt, width: caseWidth, height: caseHeight, parent: sideWall },
+    { target: [speakingAt[0], 1.27, WALL + 0.69] as V3, width: 2.76, height: 1.81, parent: sideWall },
   ];
   const lamps = [{ target: [printerX, topY + 0.29, benchZ] as V3, parent: room }, ...exhibits].map(({ target, parent }) => {
     const lamp = new THREE.SpotLight(0xfff4e2, 4, 7, 0.5, 0.8, 1.1);
@@ -628,43 +1012,45 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     parent.add(lamp, lamp.target);
     return lamp;
   });
-  const stops: GarageStop[] = exhibits.map(({ target: [x, y, z], width, height, parent }) => {
+  const stops: GarageStop[] = exhibits.map(({ target: [x, y, z], width, height, parent, wideOffset = 0.11 }) => {
     const distance = Math.max(2.3, (width + 0.25) / 0.655, (height + 0.55) / 0.65);
     const tallDistance = Math.max(width / 0.27, height / 0.22);
     const world = (point: V3): V3 => parent.localToWorld(new THREE.Vector3(...point)).toArray();
     return {
-      wide: [world([x - 0.11 * distance, y - 0.02, z + distance]), world([x - 0.192 * distance, y, z])],
+      wide: [world([x - wideOffset * distance, y - 0.02, z + distance]), world([x - 0.192 * distance, y, z])],
       tall: [world([x, y - 0.1, z + tallDistance]), world([x, y - 0.135 * tallDistance, z])],
     };
   });
   stops.push({ wide: [[-0.95, 2.0, 7.7], [0.85, 1.3, WALL]], tall: [[-0.3, 2.0, 12.5], [0.45, 0.25, WALL]] });
   const workbench: GarageStop = {
-    wide: [[printerX + 0.29, 1.55, benchZ + 1.47], [printerX - 0.36, 1.28, benchZ + 0.09]],
-    tall: [[printerX + 0.24, 1.66, benchZ + 2.55], [printerX + 0.05, 1.0, benchZ + 0.08]],
+    wide: [[BENCH.x - 1.16, 1.78, WALL + 4.45], [BENCH.x - 0.71, 1.57, WALL + 0.08]],
+    tall: [[BENCH.x - 0.78, 1.9, WALL + 8.15], [BENCH.x - 0.04, 0.96, WALL + 0.08]],
+  };
+  const assemblyFlight: GarageStop = {
+    wide: [[-2.04, 1.83, 8.25], [-2.90, 1.17, -0.65]],
+    tall: [[2.2, 1.93, 11.8], [-1.23, 0.72, -0.55]],
   };
   const entrance: GarageStop = {
     wide: [[-0.58, 1.92, 3.45], [-2.74, 1.38, 9.5]],
     tall: [[0.85, 2.02, -0.1], [-3.46, 0.27, 11.85]],
   };
 
-  let lastTime = 0, lastHush = 0, slide = 0;
-  function refresh() { update(lastTime, lastHush); }
-  function update(time: number, hush = 0) {
-    lastTime = time; lastHush = hush;
+  let lastTime = 0, lastHush = 0, lastBuild = 0;
+  function refresh() { update(lastTime, lastHush, lastBuild); }
+  function update(time: number, hush = 0, buildProgress = 0) {
+    lastTime = time; lastHush = hush; lastBuild = buildProgress;
     const quiet = 1 - 0.93 * hush;
     for (const { m, base } of tones) m.color.setHex(base).multiplyScalar(quiet);
     for (const lamp of lamps) lamp.intensity = 4 * quiet;
     tube.color.setScalar(quiet);
-    printer.update(time);
+    printer.update(time, assemblyDoorOpen(buildProgress), buildProgress < FIRST_PRINT);
     halo.opacity = 0.08 * quiet;
     bloom.opacity = 0.25 * quiet;
     // the page on the screen scrolls slowly down and back while you are in front of it
     if (screenMat.map) { const t = screenMat.map, span = 1 - t.repeat.y; t.offset.y = span * (1 - 0.45 * (0.5 - 0.5 * Math.cos(time * 0.08))); }
-    // the standing display moves on to the next project every few seconds
-    const n = slides.length ? Math.floor(time / 4.5) % data.work.length : 0;
-    if (n !== slide && slides[n]) { slide = n; slideMat.map = slides[n]; captionMat.map = captions[n]; slideMat.needsUpdate = captionMat.needsUpdate = true; }
+
   }
   refresh();
 
-  return { stops, workbench, entrance, cameraBounds, update };
+  return { stops, workbench, projectShelf, exhibitScreens, browseExhibits, setBrowseLayout, showPageScreen, assemblyFlight, assemblyArea, duck, entrance, cameraBounds, update };
 }

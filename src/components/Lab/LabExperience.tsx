@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Header from "@/components/Shared/Header/Header";
 import { PROMPTS, type LabScene } from "./scene";
-import { presentations } from "../../../public/data/PresentationData";
 import { deployedAppPreview } from "../../../public/data/ResearchDeployedData";
 import RobotInspector from "./RobotInspector";
-import { AWARDS, BIO, ORGS, PAPERS, ROOM_PHOTOS, WORK } from "./content";
+import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage } from "./content";
+import { PROJECT_COLLECTIONS } from "./projects";
+import { EXHIBIT_ITEMS, EXHIBIT_LAYOUTS, type BrowseSection } from "./exhibitItems";
 import { TOOL } from "./tool";
 import "./lab.css";
 
@@ -18,7 +20,7 @@ const STEPS = [
   {
     key: "Built",
     title: "It started in a garage.",
-    body: "This is an InMoov, an open-source humanoid. The parts came off a 3D printer one at a time. Keep scrolling and they go together.",
+    body: "This is an InMoov, an open-source humanoid. Scroll to watch its parts fly from the printer and assemble on the robot stand.",
     specs: [["Platform", "InMoov, an open-source humanoid"], ["Build", "3D printed and assembled by hand"]],
   },
   {
@@ -41,18 +43,25 @@ const STEPS = [
   },
 ];
 /* The wall, left to right as the camera reaches it. The order here is the order in garage.ts. */
-const STOPS = [
+const STOPS: { key: string; title: string; body: string; exhibit?: ExhibitPage }[] = [
   { key: "Tool", title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor and running as a platform you can try. Its home page is on the screen." },
-  { key: "Work", title: "Selected work", body: "" },
-  { key: "Research", title: "Research", body: "Medical AI, with clinical teams at Duke and UNC. Four papers, framed, all in peer review." },
+  { key: "Work", title: "Projects", body: "Hover over a build or tap its tag to see the project." },
+  { key: "Research", title: "Research", body: "Hover or tap a paper to read its summary.", exhibit: "research" },
   { key: "Hackathons", title: "Hackathons", body: "A badge on the rail for every result. Six so far." },
   { key: "Photos", title: "Photos", body: "From hackathon stages, workbenches and talks." },
   { key: "Affiliations", title: "Affiliations", body: "" },
-  { key: "Talks", title: "Presentations", body: "The three most recent." },
+  { key: "Talks", title: "Presentations", body: "", exhibit: "presentations" },
+  { key: "Speaking", title: "Speaking", body: "Hover or tap an event to see its photo and details.", exhibit: "speaking" },
   { key: "End", title: "That is the garage.", body: "The rest is on the other pages." },
 ];
 const CARDS = [...STEPS, ...STOPS];
-const TALKS = [...presentations].sort((a, b) => b.id - a.id).slice(0, 3);
+const PROJECT_STAGE = CARDS.findIndex((card) => card.key === "Work") + 1;
+const EXHIBIT_STAGES = Object.fromEntries(
+  STOPS.flatMap(({ exhibit }, i) => exhibit ? [[exhibit, STEPS.length + i + 1]] : []),
+) as Record<ExhibitPage, number>;
+const GARAGE_SECTIONS = { "/research": "#research", "/speaking": "#speaking" };
+const BROWSE_SECTIONS = ["research", "speaking"] as const;
+const INITIAL_BROWSE = { research: { layout: 0, item: -1 }, speaking: { layout: 0, item: -1 } };
 const two = (n: number) => String(n).padStart(2, "0");
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -69,17 +78,68 @@ function StoryMark({ step }: { step: number }) {
   );
 }
 
+function BrowseExhibitPanel({ section, layout, selected, webgl, chooseLayout, chooseItem }: {
+  section: BrowseSection;
+  layout: number;
+  selected: number;
+  webgl: boolean;
+  chooseLayout: (section: BrowseSection, index: number) => void;
+  chooseItem: (section: BrowseSection, index: number) => void;
+}) {
+  const item = EXHIBIT_ITEMS[section][selected];
+  const title = EXHIBIT_PAGES[section].title;
+  return (
+    <>
+      <div className="rl-browse-controls">
+        {webgl && (
+          <div className="rl-motion-picker">
+            <select aria-label={`${title} layout`} value={layout} onChange={(event) => chooseLayout(section, Number(event.target.value))}>
+              {EXHIBIT_LAYOUTS[section].map((name, index) => <option key={name} value={index}>{name}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="rl-motion-picker">
+          <select aria-label={`${title} item`} value={selected} onChange={(event) => chooseItem(section, Number(event.target.value))}>
+            <option value={-1}>{section === "research" ? "Choose a paper" : "Choose an event"}</option>
+            {EXHIBIT_ITEMS[section].map(({ label }, index) => <option key={label} value={index}>{label}</option>)}
+          </select>
+        </div>
+      </div>
+      {item && (
+        <div className="rl-project-detail rl-browse-detail" aria-live="polite">
+          <p className="rl-project-category">{item.category}</p>
+          <h3>{item.title}</h3>
+          <p className="rl-project-description">{item.description}</p>
+          {item.href && <Link href={item.href} className="rl-link" prefetch={false}>Read more</Link>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function LabExperience() {
+  const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<LabScene | null>(null);
   const stageEls = useRef<(HTMLElement | null)[]>([]);
   const panelEls = useRef<(HTMLElement | null)[]>([]);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const exhibitTarget = useRef<HTMLAnchorElement>(null);
+  const exhibitItems = useRef(new Map<number, HTMLButtonElement>());
+  const [browse, setBrowse] = useState(INITIAL_BROWSE);
+  const browseRef = useRef(INITIAL_BROWSE);
+  const exhibitOverlay = useRef<HTMLDivElement>(null);
+  const [openingPage, setOpeningPage] = useState<ExhibitPage | null>(null);
+  const projectTargets = useRef(new Map<string, HTMLButtonElement>());
+  const collectionRef = useRef(0);
   const [prompt, setPrompt] = useState(0);
   const [active, setActive] = useState(0);
   const [webgl, setWebgl] = useState(true);
-  const [xray, setXray] = useState(false);
   const [inspect, setInspect] = useState(false);
+  const [duckReady, setDuckReady] = useState(false);
+  const [duckView, setDuckView] = useState(false);
+  const [collection, setCollection] = useState(0);
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const inspectBtn = useRef<HTMLButtonElement>(null);
   const wasInspecting = useRef(false);
   // leaving the tour puts keyboard focus back on the button that opened it (once it is visible again)
@@ -92,22 +152,57 @@ export default function LabExperience() {
     const canvas = canvasRef.current!;
     let disposed = false;
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const hash = window.location.hash;
+    const exhibit = EXHIBIT_PAGE_IDS.find((page) => hash === `#${page}`);
+    const anchorStage = exhibit ? EXHIBIT_STAGES[exhibit] : hash === "#projects" ? PROJECT_STAGE : null;
+    const anchor = anchorStage === null ? null : stageEls.current[anchorStage];
+    let landingFrame = 0;
+    let landingInteracted = false;
+    const alignLandingAnchor = () => {
+      if (anchor && !landingInteracted && window.location.hash === hash) {
+        window.scrollTo({ top: window.scrollY + anchor.getBoundingClientRect().top, behavior: "instant" });
+      }
+    };
+    const settleLandingAnchor = () => {
+      cancelAnimationFrame(landingFrame);
+      landingFrame = requestAnimationFrame(alignLandingAnchor);
+    };
+    const leaveLandingAnchor = () => { landingInteracted = true; };
+    alignLandingAnchor();
+    if (anchor) {
+      window.addEventListener("load", settleLandingAnchor, { once: true });
+      window.addEventListener("wheel", leaveLandingAnchor, { passive: true, once: true });
+      window.addEventListener("pointerdown", leaveLandingAnchor, { once: true });
+      window.addEventListener("keydown", leaveLandingAnchor, { once: true });
+    }
 
     import("./scene")
       .then(({ createLabScene }) => {
         if (disposed) return;
         sceneRef.current = createLabScene(canvas, {
           monoFont: getComputedStyle(document.body).fontFamily, reducedMotion, bubble: bubbleRef.current,
+          projects: { stage: PROJECT_STAGE, elements: projectTargets.current },
+          exhibits: { stages: EXHIBIT_STAGES, target: exhibitTarget, items: exhibitItems.current, overlay: exhibitOverlay },
+          onDuckReady: () => {
+            if (disposed) return;
+            if (anchor) settleLandingAnchor();
+            setDuckReady(true);
+          },
           room: {
             papers: PAPERS.map((p) => ({ journal: p.journal, title: p.title, status: p.status, authors: p.authors.join(", ").replace(", et al.", " et al.") })),
             badges: AWARDS,
             screen: TOOL.shot.src,
-            work: WORK.map((w) => ({ src: w.img, title: w.title })),
+            projects: PROJECT_COLLECTIONS[collectionRef.current].items,
             photos: ROOM_PHOTOS.map((id) => `/images/lab-gallery/${id}.jpg`),
             logos: ORGS.map((o) => `/images/${o.file}.png`),
-            talks: TALKS.map((t) => ({ date: t.date, title: t.title })),
           },
         });
+        for (const section of BROWSE_SECTIONS) {
+          const { layout, item } = browseRef.current[section];
+          sceneRef.current.setBrowseLayout(section, layout);
+          sceneRef.current.selectExhibitItem(section, item);
+        }
+        alignLandingAnchor();
         onScroll();
       })
       .catch(() => setWebgl(false));
@@ -135,6 +230,7 @@ export default function LabExperience() {
         const d = stage - (i + 1);
         const o = d < 0 ? 1 - clamp01((-d - 0.25) / 0.3) : 1 - clamp01((d - 0.2) / 0.35);
         el.style.opacity = String(o);
+        el.inert = o < 0.9;
         el.style.pointerEvents = o > 0.9 ? "auto" : "none"; // a card's links work only while it is the one showing
         el.style.transform = `translate3d(0, ${(1 - o) * (d < 0 ? 28 : -28)}px, 0)`;
       });
@@ -144,7 +240,7 @@ export default function LabExperience() {
        Vertical drags are left alone so touch scrolling still works. */
     let drag: { x: number; y: number; id: number; live: boolean } | null = null;
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest("a, button, input, .rl-panel, .rl-inspect")) return;
+      if ((e.target as HTMLElement).closest("a, button, input, select, .rl-panel, .rl-inspect")) return;
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, live: false };
     };
     const onPointer = (e: PointerEvent) => {
@@ -169,6 +265,11 @@ export default function LabExperience() {
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(landingFrame);
+      window.removeEventListener("load", settleLandingAnchor);
+      window.removeEventListener("wheel", leaveLandingAnchor);
+      window.removeEventListener("pointerdown", leaveLandingAnchor);
+      window.removeEventListener("keydown", leaveLandingAnchor);
       document.body.classList.remove("rl-body");
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
@@ -181,6 +282,16 @@ export default function LabExperience() {
     };
   }, []);
 
+  useEffect(() => {
+    sceneRef.current?.setDuckView(duckView);
+    if (!duckView) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDuckView(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [duckView]);
+
   const choose = (i: number) => {
     setPrompt(i);
     sceneRef.current?.setPrompt(i);
@@ -188,9 +299,63 @@ export default function LabExperience() {
   const onCards = active >= 1 && active <= CARDS.length;
   const activeCard = CARDS[active - 1]?.key;
   const robotInView = active <= STEPS.length || active >= CARDS.length;
+  const shelfInView = active === PROJECT_STAGE && !inspect && !duckView && !openingPage;
+  const activeExhibit = STOPS[active - STEPS.length - 1]?.exhibit;
+  const activeBrowse = activeExhibit && activeExhibit !== "presentations" ? activeExhibit : null;
+  const shelfProjects = PROJECT_COLLECTIONS[collection].items;
+  const project = shelfProjects.find(({ key }) => key === selectedProject);
+
+  useEffect(() => {
+    if (!shelfInView) setSelectedProject(null);
+  }, [shelfInView]);
+
+  useEffect(() => {
+    sceneRef.current?.highlightProject(selectedProject);
+    if (!selectedProject) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedProject(null);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [selectedProject]);
+
+  const chooseCollection = (index: number) => {
+    collectionRef.current = index;
+    setCollection(index);
+    setSelectedProject(null);
+    sceneRef.current?.setProjects(PROJECT_COLLECTIONS[index].items);
+  };
+
+  const chooseExhibitLayout = (section: BrowseSection, layout: number) => {
+    browseRef.current = { ...browseRef.current, [section]: { ...browseRef.current[section], layout } };
+    setBrowse(browseRef.current);
+    sceneRef.current?.setBrowseLayout(section, layout);
+  };
+
+  const chooseExhibitItem = (section: BrowseSection, item: number) => {
+    if (browseRef.current[section].item === item) return;
+    browseRef.current = { ...browseRef.current, [section]: { ...browseRef.current[section], item } };
+    setBrowse(browseRef.current);
+    sceneRef.current?.selectExhibitItem(section, item);
+  };
+
+  const openExhibit = (href: string) => {
+    const page = EXHIBIT_PAGE_IDS.find((id) => href === `/${id}`);
+    if (!page || matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    if (openingPage) return true;
+    const started = sceneRef.current?.openExhibitPage(page, () => router.push(href));
+    if (!started) return false;
+    router.prefetch(href);
+    setOpeningPage(page);
+    return true;
+  };
+
+  const onExhibitNavigate = (href: string, event: { preventDefault: () => void }) => {
+    if (openExhibit(href)) event.preventDefault();
+  };
 
   return (
-    <div className={`rl ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""}`}>
+    <div className={`rl ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""} ${duckView ? "rl--duck" : ""} ${openingPage ? "rl--opening-exhibit" : ""}`}>
       <div className="rl-bg" aria-hidden="true" />
       <canvas ref={canvasRef} className="rl-canvas" aria-hidden="true" />
       {webgl && (
@@ -200,7 +365,25 @@ export default function LabExperience() {
       )}
 
       {/* the site's own pill header, with its tabs */}
-      <Header />
+      <Header
+        projectsHref="#projects"
+        sectionLinks={GARAGE_SECTIONS}
+        onSectionNavigate={() => setDuckView(false)}
+        interceptNavigation={openExhibit}
+      />
+
+      {openingPage && (
+        <>
+          <div ref={exhibitOverlay} className="rl-exhibit-preview" aria-hidden="true">
+            <picture>
+              <source media="(max-width: 680px)" srcSet={exhibitPreview(openingPage, "tall")} />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={exhibitPreview(openingPage, "wide")} alt="" />
+            </picture>
+          </div>
+          <div className="rl-visually-hidden" role="status">Opening {EXHIBIT_PAGES[openingPage].title}</div>
+        </>
+      )}
 
       <main>
         <section className="rl-hero" ref={(el) => { stageEls.current[0] = el; }}>
@@ -215,12 +398,81 @@ export default function LabExperience() {
             </p>
             <h1 className="rl-bio">{BIO}</h1>
             <div className="rl-hero-ctas">
-              <Link href="/portfolio" className="rl-link">Portfolio</Link>
+              <Link href="#projects" className="rl-link">Projects</Link>
               <Link href="/contact" className="rl-link">Contact</Link>
               <a href="/IssamAlzouby-CV.pdf" className="rl-link" target="_blank" rel="noreferrer">CV</a>
             </div>
           </div>
         </section>
+
+        {/* Each step holds its camera view while the user explores the exhibit. */}
+        {CARDS.map((step, i) => (
+          <div
+            key={step.key}
+            id={step.key === "Work" ? "projects" : STOPS[i - STEPS.length]?.exhibit}
+            className={`rl-step ${i === 0 ? "rl-step--long" : ""} ${i >= STEPS.length ? "rl-step--stop" : ""}`}
+            ref={(el) => { stageEls.current[i + 1] = el; }}
+          />
+        ))}
+
+        {webgl && shelfInView && (
+          <div className="rl-exhibit-targets" role="group" aria-label="Projects on the shelf">
+            {shelfProjects.map(({ key, title }) => (
+              <button
+                key={key}
+                type="button"
+                hidden
+                className="rl-exhibit-target rl-project-target"
+                aria-label={title}
+                aria-expanded={key === selectedProject}
+                aria-controls="rl-project-detail"
+                ref={(el) => {
+                  if (el) projectTargets.current.set(key, el);
+                  else projectTargets.current.delete(key);
+                }}
+                onPointerEnter={(event) => { if (event.pointerType === "mouse") setSelectedProject(key); }}
+                onFocus={() => setSelectedProject(key)}
+                onClick={() => setSelectedProject(key)}
+              />
+            ))}
+          </div>
+        )}
+
+        {webgl && activeExhibit === "presentations" && !inspect && !duckView && !openingPage && (
+          <div className="rl-exhibit-targets">
+            <Link
+              key={activeExhibit}
+              ref={exhibitTarget}
+              href={`/${activeExhibit}`}
+              onNavigate={(event) => onExhibitNavigate(`/${activeExhibit}`, event)}
+              hidden
+              className="rl-exhibit-target"
+              aria-label={EXHIBIT_PAGES[activeExhibit].linkLabel}
+            />
+          </div>
+        )}
+
+        {webgl && activeBrowse && !inspect && !duckView && !openingPage && (
+          <div className="rl-exhibit-targets" role="group" aria-label={`${EXHIBIT_PAGES[activeBrowse].title} items`}>
+            {EXHIBIT_ITEMS[activeBrowse].map(({ label }, index) => (
+              <button
+                key={`${activeBrowse}-${index}`}
+                type="button"
+                hidden
+                className="rl-exhibit-target rl-browse-target"
+                aria-label={label}
+                aria-pressed={browse[activeBrowse].item === index}
+                ref={(el) => {
+                  if (el) exhibitItems.current.set(index, el);
+                  else exhibitItems.current.delete(index);
+                }}
+                onPointerEnter={(event) => { if (event.pointerType === "mouse") chooseExhibitItem(activeBrowse, index); }}
+                onFocus={() => chooseExhibitItem(activeBrowse, index)}
+                onClick={() => chooseExhibitItem(activeBrowse, index)}
+              />
+            ))}
+          </div>
+        )}
 
         {/* the cards: fixed in place, cross-fading as the camera moves */}
         <div className={`rl-panels ${onCards ? "is-on" : ""}`}>
@@ -251,20 +503,10 @@ export default function LabExperience() {
             </article>
           ))}
           {STOPS.map((g, i) => (
-            <article key={g.key} className="rl-panel" ref={(el) => { panelEls.current[STEPS.length + i] = el; }}>
-              <StoryMark step={STEPS.length + i + 1} />
+            <article key={g.key} className={`rl-panel ${g.key === "Work" || g.exhibit ? "rl-panel--exhibit" : ""}`} ref={(el) => { panelEls.current[STEPS.length + i] = el; }}>
+              {g.key !== "Work" && !g.exhibit && <StoryMark step={STEPS.length + i + 1} />}
               <h2 className="rl-h2">{g.title}</h2>
               {g.body && <p className="rl-body-copy">{g.body}</p>}
-              {g.key === "Research" && (
-                <ol className="rl-stop-list">
-                  {PAPERS.map((p) => (
-                    <li key={p.title}>
-                      <Link href="/research">{p.title}</Link>
-                      <span>{p.journal}, {p.status.toLowerCase()}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
               {g.key === "Hackathons" && (
                 <ol className="rl-stop-list rl-stop-list--tight">
                   {AWARDS.map((a) => (
@@ -281,34 +523,65 @@ export default function LabExperience() {
                 </ul>
               )}
               {g.key === "Work" && (
-                <ol className="rl-stop-list">
-                  {WORK.map((w) => (
-                    <li key={w.id}>
-                      <Link href={`/portfolio_details/${w.id}`}>{w.title}</Link>
-                      <span>{w.meta}</span>
-                    </li>
-                  ))}
-                </ol>
+                <>
+                  <div className="rl-project-collection rl-motion-picker">
+                    <select aria-label="Project collection" value={collection} onChange={(event) => chooseCollection(Number(event.target.value))}>
+                      {PROJECT_COLLECTIONS.map(({ label }, index) => <option key={label} value={index}>{label}</option>)}
+                    </select>
+                  </div>
+                  {!webgl && (
+                    <ul className="rl-stop-list">
+                      {shelfProjects.map(({ key, href, title }) => <li key={key}><Link href={href}>{title}</Link></li>)}
+                    </ul>
+                  )}
+                  <div id="rl-project-detail" hidden={!project}>
+                    {project && (
+                      <div className="rl-project-detail">
+                        <button
+                          className="rl-project-close"
+                          type="button"
+                          aria-label="Close project preview"
+                          onClick={(event) => {
+                            setSelectedProject(null);
+                            event.currentTarget.closest(".rl-panel")?.querySelector("select")?.focus();
+                          }}
+                        >×</button>
+                        <p className="rl-project-category">{project.category}</p>
+                        <h3>{project.title}</h3>
+                        <p className="rl-project-description">{project.description}</p>
+                        <Link href={project.href} className="rl-link" prefetch={false}>View project</Link>
+                      </div>
+                    )}
+                  </div>
+                  <Link href="/portfolio" className="rl-project-all" prefetch={false}>All projects</Link>
+                </>
               )}
               {g.key === "Affiliations" && (
                 <ul className="rl-stop-list rl-stop-list--tight rl-stop-list--pairs">
                   {ORGS.map((o) => <li key={o.file}>{o.name}</li>)}
                 </ul>
               )}
-              {g.key === "Talks" && (
-                <ol className="rl-stop-list">
-                  {TALKS.map((t) => (
-                    <li key={t.id}>
-                      <Link href={`/presentations/${t.slug}`}>{t.title}</Link>
-                      <span>{t.date}</span>
-                    </li>
-                  ))}
-                </ol>
+              {g.exhibit && g.exhibit !== "presentations" && (
+                <BrowseExhibitPanel
+                  section={g.exhibit}
+                  layout={browse[g.exhibit].layout}
+                  selected={browse[g.exhibit].item}
+                  webgl={webgl}
+                  chooseLayout={chooseExhibitLayout}
+                  chooseItem={chooseExhibitItem}
+                />
+              )}
+              {g.exhibit && (
+                <Link href={`/${g.exhibit}`} className="rl-link rl-exhibit-link" onNavigate={(event) => onExhibitNavigate(`/${g.exhibit}`, event)}>
+                  {g.exhibit === "presentations" ? "Open presentations" : `View all ${g.title.toLowerCase()}`}
+                </Link>
               )}
               {g.key === "End" && (
                 <ul className="rl-stop-links">
-                  {[["Portfolio", "/portfolio"], ["Research", "/research"], ["Presentations", "/presentations"], ["Speaking", "/speaking"], ["Contact", "/contact"]].map(([label, href]) => (
-                    <li key={href}><Link href={href} className="rl-link">{label}</Link></li>
+                  {[["Projects", "#projects"], ["Research", "#research"], ["Presentations", "/presentations"], ["Speaking", "#speaking"], ["Contact", "/contact"]].map(([label, href]) => (
+                    <li key={href}>
+                      <Link href={href} className="rl-link" onNavigate={(event) => onExhibitNavigate(href, event)}>{label}</Link>
+                    </li>
                   ))}
                   <li><a href="/IssamAlzouby-CV.pdf" className="rl-link" target="_blank" rel="noreferrer">CV</a></li>
                 </ul>
@@ -316,28 +589,22 @@ export default function LabExperience() {
             </article>
           ))}
         </div>
-        {/* Scroll distance for each card; the copy above is fixed and cross-fades. */}
-        {CARDS.map((s, i) => (
-          <div key={s.key} className={`rl-step ${i === 0 ? "rl-step--long" : ""} ${i >= STEPS.length ? "rl-step--stop" : ""}`} ref={(el) => { stageEls.current[i + 1] = el; }} />
-        ))}
         <div className="rl-rest" ref={(el) => { stageEls.current[CARDS.length + 1] = el; }}>
           <p className="rl-foot">
-            Robot model: InMoov, designed by Gaël Langevin (CC BY-NC). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).<br />
+            InMoov by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).<br />
             Test build of the new home page.
           </p>
         </div>
       </main>
 
+      {webgl && duckReady && (
+        <button type="button" className="rl-chip rl-duck-view" onClick={() => setDuckView(!duckView)}>
+          {duckView ? "Back to garage" : "Follow OpenDuck Mini"}
+        </button>
+      )}
+
       {webgl && (
         <div className={`rl-tools ${robotInView ? "is-on" : ""}`} role="group" aria-label="Robot controls">
-          <button
-            type="button"
-            className={`rl-chip ${xray ? "is-active" : ""}`}
-            aria-pressed={xray}
-            onClick={() => { setXray(!xray); sceneRef.current?.setXray(!xray); }}
-          >
-            X-ray
-          </button>
           <button type="button" ref={inspectBtn} className="rl-chip" onClick={() => setInspect(true)}>
             See inside the robot
           </button>

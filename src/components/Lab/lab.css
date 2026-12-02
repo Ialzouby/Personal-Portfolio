@@ -5,8 +5,10 @@
    Light text sits on solid dark cards. Carolina blue is the only colour,
    used as ink. Type is the site's own Jost. */
 body.rl-body { background: #000; }
+html:has(body.rl-body) { overflow-anchor: none; }
 
 .rl {
+  overflow-anchor: none;
   --bg: #000000;
   --shade: 0, 0, 0;
   --ink: #ffffff;
@@ -232,7 +234,15 @@ body.rl-body { background: #000; }
 .rl .rl-tools.is-on { opacity: 1; visibility: visible; pointer-events: auto; }
 .rl .rl-tools-hint { margin-left: 6px; font-size: 14px; color: var(--muted); }
 .rl .rl-tools .rl-chip { background: var(--surface); }
-.rl .rl-tools .rl-chip.is-active { background: var(--accent); }
+.rl .rl-duck-view {
+  position: fixed;
+  right: var(--pad);
+  bottom: var(--control-bottom);
+  z-index: 4;
+  background: var(--surface);
+}
+.rl.rl--duck main, .rl.rl--duck .rl-tools, .rl.rl--duck .rl-bubble,
+.rl.rl--inspect .rl-duck-view { visibility: hidden; }
 .rl .rl-hero { cursor: grab; }
 body.rl-dragging, body.rl-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .rl { touch-action: pan-y; }
@@ -338,6 +348,7 @@ body.rl-dragging, body.rl-dragging * { cursor: grabbing !important; user-select:
   .rl .rl-inspect-bar { top: 14px; right: 12px; }
   .rl .rl-inspect-hint { display: none; }
   .rl .rl-tools-hint { display: none; }
+  .rl .rl-duck-view { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }
   .rl .rl-panels { align-items: end; padding: 80px 12px calc(var(--control-bottom) + 52px); }
   .rl .rl-panel { width: 100%; padding: 16px 16px 14px; border-radius: 18px; }
   .rl .rl-panel .rl-h2 { margin: 12px 0 8px; font-size: 1.45rem; }
@@ -361,4 +372,111 @@ body.rl-dragging, body.rl-dragging * { cursor: grabbing !important; user-select:
 @media (prefers-reduced-motion: reduce) {
   .rl * { transition-duration: 0.01ms !important; }
   .rl .rl-bubble span { animation: none; }
+}
+
+.rl .rl-exhibit-targets { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+.rl .rl-exhibit-target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.rl .rl-exhibit-target[hidden] { display: none; }
+.rl .rl-exhibit-target:focus-visible { outline-offset: -2px; }
+
+.rl .rl-panel--exhibit { width: min(410px, 31vw); }
+.rl .rl-panel--exhibit .rl-h2 { margin-top: 0; }
+.rl .rl-project-collection { margin-top: 16px; }
+.rl .rl-project-all { display: inline-block; margin-top: 12px; color: var(--accent-ink); font-size: .9rem; text-underline-offset: 3px; }
+.rl .rl-project-all:hover { color: var(--ink); }
+.rl .rl-project-detail {
+  position: relative;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid #304959;
+  border-radius: 12px;
+  background: #151e26;
+}
+.rl .rl-project-detail h3 { margin: 0 24px 6px 0; color: var(--ink); font-size: 1.25rem; font-weight: 600; line-height: 1.15; }
+.rl .rl-project-category { margin: 0 26px 6px 0; color: var(--accent-ink); font-size: .875rem; }
+.rl .rl-project-description { margin: 0 0 10px; color: #c6cfd6; font-size: .9375rem; line-height: 1.38; }
+.rl .rl-project-close {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.rl .rl-project-close:hover { background: #293b49; }
+
+@media (max-width: 860px) {
+  .rl .rl-panel--exhibit { width: 100%; }
+  .rl .rl-panel--exhibit .rl-project-collection { margin-top: 10px; }
+  .rl .rl-panel--exhibit .rl-project-all { margin-top: 7px; }
+  .rl .rl-project-detail { margin-top: 9px; padding: 10px 12px; }
+  .rl .rl-project-description {
+    max-height: 5.52em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.rl .rl-exhibit-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: #fff;
+}
+.rl .rl-exhibit-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.rl.rl--opening-exhibit .rl-exhibit-preview { visibility: visible; }
+.rl.rl--opening-exhibit main,
+.rl.rl--opening-exhibit .header-nav,
+.rl.rl--opening-exhibit .rl-bubble,
+.rl.rl--opening-exhibit .rl-duck-view,
+.rl.rl--opening-exhibit .rl-tools { visibility: hidden; }
+
+.rl .rl-exhibit-link { display: inline-block; margin-top: 8px; }
+
+.rl .rl-browse-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 13px;
+}
+.rl .rl-browse-controls:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.rl .rl-browse-controls .rl-motion-picker { margin-top: 0; width: 100%; }
+.rl .rl-browse-controls select { font-size: .875rem; }
+.rl .rl-browse-detail .rl-project-description { margin-bottom: 0; }
+.rl .rl-browse-detail .rl-link { display: inline-block; margin-top: 7px; }
+@media (max-width: 860px) {
+  .rl .rl-browse-controls { margin-top: 8px; }
+  .rl .rl-browse-detail h3 { font-size: 1.05rem; }
+  .rl .rl-browse-detail .rl-project-description { font-size: .875rem; }
 }

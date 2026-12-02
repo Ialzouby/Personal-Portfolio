@@ -1,0 +1,9 @@
+Open Duck Mini v2 by Antoine Pirrone and the Open Duck project contributors.
+Source: https://github.com/apirrone/Open_Duck_Mini/tree/b23317a485b3cec7d8417f352478778b3475173c/mini_bdx/robots/open_duck_mini_v2
+Licensed under the Apache License, Version 2.0. See LICENSE in this directory.
+
+The CAD meshes and joint hierarchy were converted to glTF, simplified for web rendering,
+and animated with a new walking cycle for this scene. The neutral pose is adapted from
+the Open Duck Playground reference by DeepMind Technologies Limited, Antoine Pirrone,
+and Steve Nguyen:
+https://github.com/apirrone/Open_Duck_Playground/blob/main/playground/open_duck_mini_v2/xmls/scene_flat_terrain.xml

@@ -8,13 +8,13 @@ import NextProject from "@/components/Pages/About/NextProject";
 
 type Props = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ category?: string | string[] }>;
 };
 
-const PortfolioDetails = async ({ params }: Props) => {
-  const { id } = await params;
-  const project = featureds
-    .filter(Boolean)
-    .find((item) => item && item.id === parseInt(id));
+const PortfolioDetails = async ({ params, searchParams }: Props) => {
+  const [{ id }, { category }] = await Promise.all([params, searchParams]);
+  const matches = featureds.filter((item) => item?.id === parseInt(id, 10));
+  const project = matches.find((item) => item.category === category) ?? matches[0];
 
   if (!project) {
     return (

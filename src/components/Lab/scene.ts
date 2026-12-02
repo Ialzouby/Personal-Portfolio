@@ -8,7 +8,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { buildHardware, HARDWARE, type Hardware, type HardwareId } from "./hardware";
 import { buildGarage, type GarageData } from "./garage";
+import { EXHIBIT_PAGE_IDS, type ExhibitPage } from "./content";
+import type { BrowseSection } from "./exhibitItems";
 import { buildArchitecture } from "./architecture";
+import { ASSEMBLY_COMPLETE, buildRobotAssembly } from "./assembly";
 
 export const PROMPTS = [
   { id: "wave", label: "Wave with the right hand", text: "a person waves with the right hand", hot: [2] },
@@ -417,10 +420,15 @@ const brushed = () => canvasTexture(256, (c, n) => {
 export type LabScene = {
   /** stage: 0 hero, 1-4 story steps, 5 after. local: 0-1 progress through the current step's hold. */
   setStage: (s: number, local?: number) => void;
+  setDuckView: (follow: boolean) => void;
+  setProjects: (projects: GarageData["projects"]) => void;
+  highlightProject: (key: string | null) => void;
+  openExhibitPage: (page: ExhibitPage, onComplete: () => void) => boolean;
+  setBrowseLayout: (section: BrowseSection, index: number) => void;
+  selectExhibitItem: (section: BrowseSection, index: number) => void;
   setPrompt: (i: number) => void;
   setPointer: (x: number, y: number) => void;
   setOrbit: (yaw: number, pitch: number) => void;
-  setXray: (on: boolean) => void;
   /** the "inside the robot" tour: the story steps aside and the camera orbits the robot freely */
   setInspect: (on: boolean) => void;
   /** fly to one part and light it up; null goes back to the whole robot */
@@ -435,7 +443,20 @@ export type LabScene = {
 /* One stage: the InMoov robot at the origin with the Mixamo character beside it.
    Page stages: 0 hero (robot), 1 language (words arriving at its head), 2 model (inside the
    head), 3 motion (the character), 4 robot (see-through, gears turning), 5 pulled back. */
-export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: string; reducedMotion: boolean; bubble?: HTMLElement | null; room: Omit<GarageData, "font"> }): LabScene {
+export function createLabScene(canvas: HTMLCanvasElement, opts: {
+  monoFont: string;
+  reducedMotion: boolean;
+  bubble?: HTMLElement | null;
+  onDuckReady?: () => void;
+  room: Omit<GarageData, "font">;
+  projects: { stage: number; elements: Map<string, HTMLButtonElement> };
+  exhibits: {
+    stages: Record<ExhibitPage, number>;
+    target: { current: HTMLAnchorElement | null };
+    items: Map<number, HTMLButtonElement>;
+    overlay: { current: HTMLDivElement | null };
+  };
+}): LabScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const pal = PALETTE;
@@ -474,7 +495,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
   const loader = new GLTFLoader();
 
   /* ---- the room: the garage's wall, floor, ceiling and everything hung on it (garage.ts) ---- */
-  const garage = buildGarage(scene, loader, { ...opts.room, font: opts.monoFont });
+  const garage = buildGarage(scene, loader, { ...opts.room, font: opts.monoFont }, opts.onDuckReady);
   const LAST = 5 + garage.stops.length; // the stage the page ends on: after the story's four come the wall's stops
   // painted bay markings around the stand
   const bayMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.75, depthWrite: false });
@@ -513,19 +534,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
   const visorMat = new THREE.MeshStandardMaterial({ color: 0x0e2233, roughness: 0.2, metalness: 0.4, transparent: true });
   const ledMat = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true });
   const leds: THREE.Mesh[] = [];
-  type Part = { o: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion; off: THREE.Vector3; axis: THREE.Vector3; key: number; order: number; spin: boolean };
-  const parts: Part[] = [];
-  const addPart = (o: THREE.Object3D, reach = 1, spin = true) => {
-    o.updateWorldMatrix(true, true);
-    const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
-    const radial = new THREE.Vector3(c.x, 0, c.z), len = radial.length();
-    const world = (len > 0.05 ? radial.normalize() : new THREE.Vector3(0, 0, 1)).multiplyScalar((0.3 + len * 1.4) * reach);
-    world.y += (c.y - 1.3) * 0.6 + (rand() - 0.5) * 0.2;
-    world.x += (rand() - 0.5) * 0.3;
-    world.z += (rand() - 0.2) * 0.3;
-    const toParent = o.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
-    parts.push({ o, pos: o.position.clone(), quat: o.quaternion.clone(), off: world.applyQuaternion(toParent), axis: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize(), key: len * 0.9 + Math.abs(c.y - 1.25) * 0.6, order: 0, spin });
-  };
+  let assembly: ReturnType<typeof buildRobotAssembly> | undefined;
   const GEAR_SPECS: [string, number, number, [number, number, number]][] = [
     // joint, main radius, pinion radius, direction from the joint to the pinion (joint frame)
     ["r_shoulder_lift_joint", 0.055, 0.02, [0.7, 0, 0.7]], ["l_shoulder_lift_joint", 0.055, 0.02, [0.7, 0, 0.7]],
@@ -538,9 +547,6 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
   let hardware: Hardware | null = null;
   const robot = loadRobot(loader, "/models/inmoov.glb", () => pal, (r) => {
     r.root.updateWorldMatrix(true, true);
-    const printed: THREE.Mesh[] = [];
-    r.model!.traverse((o) => { if ((o as THREE.Mesh).isMesh) printed.push(o as THREE.Mesh); });
-    printed.forEach((m) => addPart(m, m.material === r.mats!.cover ? 1.45 : 1));
     const head = r.model!.getObjectByName("head_link"), skull = r.model!.getObjectByName("skull_link");
     if (head && skull) {
       new THREE.Box3().setFromObject(skull).getCenter(headCenter);
@@ -576,9 +582,10 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
           leds.push(led);
         }
         head.add(visor);
-        addPart(visor, 1.7);
       }
     }
+    assembly = buildRobotAssembly(r.model!, garage.assemblyArea);
+    scene.add(assembly.group);
     for (const [name, R, rp, dir] of GEAR_SPECS) {
       const j = r.joints[name];
       if (!j || !j.node.parent) continue;
@@ -598,12 +605,8 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       holder.add(pinion);
       j.node.parent.add(holder);
       pinion.castShadow = true;
-      addPart(main, 0.7);
-      addPart(pinion, 0.55, false);
       gears.push({ joint: name, main, pinion, ratio: R / rp, axis: Z_AXIS, phase: rand() * 6 });
     }
-    // build order: centre first, then outward (torso, shoulders, arms, head, hands)
-    [...parts].sort((a, b) => a.key - b.key).forEach((p, i, all) => { p.order = i / (all.length - 1); });
     nerveNodes = ["l", "r"].map((s) =>
       NERVE_LINKS.map((n) => r.model!.getObjectByName(n.startsWith("_") ? s + n : n)).filter(Boolean) as THREE.Object3D[]
     );
@@ -733,7 +736,19 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
   });
 
   /* ---- camera: one keyframe per page stage, built around the live head position ---- */
-  let stage = 0, local = 1;
+  let stage = 0, local = 1, duckView = false;
+  const exhibitForStage = new Map(EXHIBIT_PAGE_IDS.map((page) => [opts.exhibits.stages[page], page]));
+  let exhibitFlight: {
+    page: ExhibitPage;
+    position: THREE.Vector3;
+    rotation: THREE.Quaternion;
+    start: number;
+    duration: number;
+    onComplete: (() => void) | null;
+  } | null = null;
+  const screenApproach = new THREE.Vector3();
+  const screenRotation = new THREE.Quaternion();
+  const screenView = new THREE.Matrix4();
   const pointer = new THREE.Vector2(), pointerEase = new THREE.Vector2();
   const orbit = new THREE.Vector2(), orbitEase = new THREE.Vector2();
   const goalP = new THREE.Vector3(), goalT = new THREE.Vector3();
@@ -774,7 +789,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     viewGoal.dist = dist * (camera.aspect < 0.9 ? 1.3 : 1); // step back on a phone, where the panel covers the lower part
     viewGoal.target.set(at[0], at[1], at[2]);
   };
-  const aimCamera = (dt: number) => {
+  const aimCamera = (dt: number, buildProgress: number) => {
     const tall = camera.aspect < 0.9;
     if (tall) {
       keyP[0].set(0.5, 1.5, 6.6); keyT[0].set(0, 0.25, 0);
@@ -789,12 +804,33 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       keyP[3].set(HUMAN_X - 0.3, 1.25, 5.6); keyT[3].set(HUMAN_X - 1.05, 0.98, 0);
       keyP[4].set(0.6, 1.5, 2.15); keyT[4].set(-0.36, 1.4, 0);
     }
-    // The build chapter opens on the printer, then moves to the robot as the parts seat.
+    // Pull back from the printer to keep both ends of the flight in frame, then close in on the stand.
     const [benchP, benchT] = tall ? garage.workbench.tall : garage.workbench.wide;
-    const benchWeight = stage < 1 ? 1 : 1 - THREE.MathUtils.smoothstep(local, 0.16, 0.55);
-    keyP[1].lerp(v.fromArray(benchP), benchWeight);
-    keyT[1].lerp(v.fromArray(benchT), benchWeight);
-    garage.stops.forEach((stop, n) => { const [p, t] = tall ? stop.tall : stop.wide; keyP[5 + n].fromArray(p); keyT[5 + n].fromArray(t); });
+    const [flightP, flightT] = tall ? garage.assemblyFlight.tall : garage.assemblyFlight.wide;
+    const pullBack = THREE.MathUtils.smoothstep(buildProgress, 0.08, 0.41);
+    const standWeight = THREE.MathUtils.smoothstep(buildProgress, 0.64, 0.93);
+    const benchTarget = v2.fromArray(benchT);
+    const benchPosition = v.fromArray(benchP);
+    if (camera.aspect < 0.46) benchPosition.sub(benchTarget).multiplyScalar(0.46 / camera.aspect).add(benchTarget);
+    benchPosition.lerp(_v.fromArray(flightP), pullBack);
+    benchTarget.lerp(_v.fromArray(flightT), pullBack);
+    if (!tall && camera.aspect < 1.34) {
+      benchPosition.sub(benchTarget).multiplyScalar(THREE.MathUtils.lerp(1, 1.34 / camera.aspect, pullBack)).add(benchTarget);
+    }
+    keyP[1].lerp(benchPosition, 1 - standWeight);
+    keyT[1].lerp(benchTarget, 1 - standWeight);
+    garage.stops.forEach((stop, n) => {
+      const index = 5 + n;
+      const interactive = index === opts.projects.stage || exhibitForStage.has(index);
+      const stacked = tall || (interactive && canvas.clientWidth <= 860);
+      const [position, target] = stacked ? stop.tall : stop.wide;
+      keyP[index].fromArray(position);
+      keyT[index].fromArray(target);
+      if (interactive) {
+        const fit = Math.max(1, (stacked ? 0.46 : 1.72) / camera.aspect);
+        keyP[index].sub(keyT[index]).multiplyScalar(fit).add(keyT[index]);
+      }
+    });
     keyP[LAST].copy(keyP[LAST - 1]); keyT[LAST].copy(keyT[LAST - 1]);
     const s = Math.min(LAST, Math.max(0, stage));
     const i = Math.min(LAST - 1, Math.floor(s));
@@ -802,6 +838,17 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     f = f * f * (3 - 2 * f);
     goalP.lerpVectors(keyP[i], keyP[i + 1], f);
     goalT.lerpVectors(keyT[i], keyT[i + 1], f);
+    if (i === opts.projects.stage - 1 || i === opts.projects.stage) {
+      // Turn between walls without interpolating through a zero-length view direction.
+      const from = v.subVectors(keyT[i], keyP[i]);
+      const to = v2.subVectors(keyT[i + 1], keyP[i + 1]);
+      const startYaw = Math.atan2(from.x, from.z), endYaw = Math.atan2(to.x, to.z);
+      const turn = THREE.MathUtils.euclideanModulo(endYaw - startYaw + Math.PI, 2 * Math.PI) - Math.PI;
+      const yaw = startYaw + turn * f;
+      const distance = THREE.MathUtils.lerp(Math.hypot(from.x, from.z), Math.hypot(to.x, to.z), f);
+      const height = THREE.MathUtils.lerp(from.y, to.y, f);
+      goalT.copy(goalP).add(v.set(Math.sin(yaw) * distance, height, Math.cos(yaw) * distance));
+    }
     if (stage >= LAST - 1) {
       // Turn through the utility wall to the entrance while the closing card stays in view.
       const turn = THREE.MathUtils.smoothstep(local, 0.06, 0.92);
@@ -816,6 +863,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       goalP.lerp(v.set(...endP), turn);
       goalT.copy(goalP).add(v.set(Math.sin(yaw) * depth, height, Math.cos(yaw) * depth));
     }
+    if (duckView) garage.duck.follow(goalP, goalT, tall);
     // drag to orbit about the current target; cursor adds a little parallax
     const dist = goalP.distanceTo(goalT);
     v.subVectors(goalP, goalT).applyAxisAngle(v2.set(0, 1, 0), orbitEase.x);
@@ -868,7 +916,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
   const bump = (x: number, a: number, b: number, edge = 0.35) =>
     Math.min(1, Math.max(0, (x - a) / edge)) * Math.min(1, Math.max(0, (b - x) / edge));
   let t = opts.reducedMotion ? 0.55 : 0;
-  let burst = 0, sincePrompt = 99, xrayUser = 0, xray = 0, assembled = 1, shownA = 1;
+  let burst = 0, sincePrompt = 99, xray = 0;
   let last = performance.now(), raf = 0;
   const TRAVEL = 1.5; // seconds for a new prompt to get from the words to the robot's arms
 
@@ -885,7 +933,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     pointerEase.lerp(pointer, ease(3));
     orbitEase.lerp(orbit, ease(7));
     // while the tour is open the scene behaves as it does in the hero: robot whole, nothing else on stage
-    const S = inspectOn ? 0 : stage;
+    const S = inspectOn || duckView || exhibitFlight ? 0 : stage;
     insp += ((inspectOn ? 1 : 0) - insp) * ease(5);
     tourT = inspectOn ? tourT + real : 0;
     // The cables are drawn for the rest pose, so the robot holds it for as long as they show:
@@ -897,36 +945,36 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     if (reach > 1) robotFig.motion = promptIndex;
 
 
-    // assembly: the robot comes apart as you leave the hero, then builds itself through step 1
-    const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
-    const goalA = S < 1 ? 1 - sm((S - 0.12) / 0.75) : S < 1.001 ? sm((local - 0.3) / 0.62) : 1;
-    assembled += (goalA - assembled) * ease(7);
-    if (Math.abs(assembled - shownA) > 1e-4 && parts.length) {
-      shownA = assembled;
-      for (const p of parts) {
-        const e = 1 - sm((assembled - p.order * 0.72) / 0.28);
-        p.o.position.copy(p.pos).addScaledVector(p.off, e);
-        if (p.spin) p.o.quaternion.copy(p.quat).multiply(_q.setFromAxisAngle(p.axis, e * 1.2));
-      }
+    const { smoothstep } = THREE.MathUtils;
+    const scrollBuild = S < 1 ? 0 : S < 2 ? local : 1;
+    // Reduced motion shows the printer and the finished robot as two still views.
+    const buildProgress = opts.reducedMotion ? (scrollBuild >= 0.52 ? 1 : 0) : scrollBuild;
+    const inBuild = S >= 0.86 && S < 2;
+    const assembling = inBuild && buildProgress < ASSEMBLY_COMPLETE;
+    if (assembly) {
+      assembly.group.visible = assembling;
+      if (assembling) assembly.update(buildProgress);
     }
+    robot.root.visible = !assembling;
+    const robotMotion = inBuild ? smoothstep(buildProgress, ASSEMBLY_COMPLETE, 1) : 1;
 
-    // how see-through the robot is: inside the head, at the gears step, or when asked
+    // Fade the robot shells as the story moves inside the head and to the gears.
     const dive = bump(S, 1.35, 2.75);
-    xray += (Math.max(inspectOn ? 0 : xrayUser, bump(S, 3.55, 4.6)) - xray) * ease(5);
+    xray += (bump(S, 3.55, 4.6) - xray) * ease(5);
     if (robot.mats) {
       const { cover, frame: frameMat, kinect, headCover, headFrame } = robot.mats;
       const see = xray > 0.01 || dive > 0.01 || insp > 0.01;
       for (const m of [cover, frameMat, kinect, headCover, headFrame]) {
         if (!m) continue;
         if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
-        m.depthWrite = insp < 0.5 && (m === headCover || m === headFrame ? dive < 0.5 && xrayUser < 0.5 : xray < 0.5 && dive < 0.5);
+        m.depthWrite = insp < 0.5 && dive < 0.5 && (m === headCover || m === headFrame || xray < 0.5);
       }
       // body: glassy covers over a solid frame; head: solid until you go inside it.
       // In the tour everything, frame included, thins to a ghost so the hardware reads through it.
       cover.opacity = (1 - 0.72 * xray) * (1 - 0.7 * dive) * (1 - 0.87 * insp);
       frameMat.opacity = (1 - 0.8 * dive) * (1 - 0.74 * insp);
       kinect.opacity = (1 - 0.6 * xray) * (1 - 0.8 * dive) * (1 - 0.82 * insp);
-      if (headCover) headCover.opacity = (1 - 0.7 * xrayUser * xray) * (1 - 0.94 * dive) * (1 - 0.85 * insp);
+      if (headCover) headCover.opacity = (1 - 0.94 * dive) * (1 - 0.85 * insp);
       if (headFrame) headFrame.opacity = (1 - 0.92 * dive) * (1 - 0.72 * insp);
     }
     // in the tour the visor and its LED eyes step aside for the cameras behind them
@@ -945,7 +993,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       led.position.z = -pointerEase.y * 0.004;
     });
     const inside = Math.max(dive, xray);
-    brain.visible = Math.max(dive, xrayUser * xray) > 0.02;
+    brain.visible = dive > 0.02;
     // the character only joins once the camera is inside the head, so it never pops in on screen
     // how present the character is: only around its own step, fading in and out
     const virtual = inspectOn ? 0 : bump(S, 2.5, 3.6, 0.3);
@@ -958,7 +1006,8 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       m.opacity = virtual;
     }
     // the room steps back while you are in the head, with the projection, or touring the hardware
-    garage.update(t, Math.max(dive, insp * 0.8, virtual * 0.7));
+    garage.update(t, Math.max(dive, insp * 0.8, virtual * 0.7), buildProgress);
+    garage.duck.update(dt);
     const look = (1 - dive) * (1 - insp);
 
     for (const fig of [humanFig, robotFig]) {
@@ -966,13 +1015,13 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       smoothPose(fig, target, ease(fig.follow));
     }
     driveHuman(human, humanFig.cur, pointerEase.x * look, pointerEase.y * look);
-    driveRobot(robot, robotFig.cur, pointerEase.x * look, pointerEase.y * look, assembled * assembled);
+    driveRobot(robot, robotFig.cur, pointerEase.x * look, pointerEase.y * look, robotMotion);
 
     // gears: each pinion turns against its joint, at the gear ratio
     for (const g of gears) {
       const j = robot.joints[g.joint];
       const angle = 2 * Math.atan2(_q.copy(j.rest).invert().multiply(j.node.quaternion).dot(_t.set(j.axis.x, j.axis.y, j.axis.z, 0)), _q.w);
-      g.pinion.visible = g.main.visible = (inside > 0.02 || assembled < 0.985) && insp < 0.3 && !(dive > 0.15 && g.joint === "head_pan_joint"); // that one would block the view inside the head
+      g.pinion.visible = g.main.visible = inside > 0.02 && insp < 0.3 && !(dive > 0.15 && g.joint === "head_pan_joint"); // that one would block the view inside the head
       g.pinion.quaternion.setFromUnitVectors(Z_AXIS, j.axis).multiply(_t.setFromAxisAngle(Z_AXIS, -angle * g.ratio + g.phase));
     }
 
@@ -1063,7 +1112,24 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       });
     }
 
-    aimCamera(real);
+    garage.browseExhibits.update(t, real, opts.reducedMotion);
+    const flight = exhibitFlight;
+    const flightProgress = flight ? (now - flight.start) / flight.duration : 0;
+    if (flight) {
+      const screen = garage.exhibitScreens[flight.page];
+      const toScreen = smoothstep(flightProgress, 0, 0.6);
+      const intoScreen = smoothstep(flightProgress, 0.52, 0.96);
+      const span = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const fit = Math.max(screen.width / camera.aspect, screen.height) / span;
+      const fill = Math.min(screen.width / camera.aspect, screen.height) / span;
+      screenApproach.copy(screen.center).addScaledVector(screen.normal, fit * 1.25);
+      screenRotation.setFromRotationMatrix(screenView.lookAt(screenApproach, screen.center, camera.up));
+      camera.position.copy(flight.position).lerp(screenApproach, toScreen);
+      camera.position.lerp(v.copy(screen.center).addScaledVector(screen.normal, fill * 0.96), intoScreen);
+      camera.quaternion.copy(flight.rotation).slerp(screenRotation, toScreen);
+      camera.updateMatrixWorld();
+      opts.exhibits.overlay.current?.style.setProperty("opacity", String(smoothstep(flightProgress, 0.8, 0.98)));
+    } else aimCamera(real, buildProgress);
     hush.visible = dive > 0.01;
     if (hush.visible) {
       (hush.material as THREE.MeshBasicMaterial).opacity = 0.93 * dive;
@@ -1071,6 +1137,39 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       hush.position.copy(H).addScaledVector(camera.getWorldDirection(v), 0.075);
     }
     renderer.render(scene, camera);
+
+    if (flight && flightProgress >= 1 && flight.onComplete) {
+      const complete = flight.onComplete;
+      flight.onComplete = null;
+      complete();
+    }
+
+    const exhibitsAvailable = !flight && !duckView && camMode === "story";
+    const shelfInView = exhibitsAvailable && Math.abs(stage - opts.projects.stage) < 0.3;
+    if (shelfInView) {
+      for (const { key, corners } of garage.projectShelf.targets) {
+        const button = opts.projects.elements.get(key);
+        if (button) placeExhibitTarget(button, corners);
+      }
+    } else {
+      for (const button of opts.projects.elements.values()) button.hidden = true;
+    }
+    const activePage = exhibitForStage.get(Math.round(stage));
+    const exhibitInView = exhibitsAvailable && activePage && Math.abs(stage - opts.exhibits.stages[activePage]) < 0.25;
+    const exhibitLink = opts.exhibits.target.current;
+    if (exhibitLink) {
+      if (exhibitInView && activePage === "presentations") {
+        placeExhibitTarget(exhibitLink, garage.exhibitScreens.presentations.corners);
+      } else exhibitLink.hidden = true;
+    }
+    if (exhibitInView && activePage !== "presentations") {
+      for (const { index, corners } of garage.browseExhibits.getTargets(activePage)) {
+        const button = opts.exhibits.items.get(index);
+        if (button) placeExhibitTarget(button, corners);
+      }
+    } else {
+      for (const button of opts.exhibits.items.values()) button.hidden = true;
+    }
 
     // the tour's numbered pins ride on their parts; one on the far side of the robot hides
     if (hardware && (insp > 0.01 || hwShown)) {
@@ -1090,7 +1189,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
 
     // the "scroll for a brief intro" box rides beside the robot's head in the hero
     if (opts.bubble) {
-      const show = robot.ready ? 1 - sm(stage / 0.22) : 0;
+      const show = robot.ready ? 1 - smoothstep(stage, 0, 0.22) : 0;
       v.set(H.x + 0.17, H.y + 0.13, H.z).project(camera);
       const bw = opts.bubble.offsetWidth, w = canvas.clientWidth, h = canvas.clientHeight;
       const x = Math.min(w - bw - 12, Math.max(12, (v.x * 0.5 + 0.5) * w));
@@ -1099,6 +1198,33 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
       opts.bubble.style.opacity = String(show);
     }
   };
+  function placeExhibitTarget(element: HTMLElement, corners: THREE.Vector3[]) {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    let left = width, right = 0, top = height, bottom = 0;
+    for (const corner of corners) {
+      v.copy(corner).project(camera);
+      if (v.z < -1 || v.z > 1) {
+        element.hidden = true;
+        return;
+      }
+      const x = (v.x * 0.5 + 0.5) * width, y = (-v.y * 0.5 + 0.5) * height;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    left = Math.max(0, left);
+    right = Math.min(width, right);
+    top = Math.max(0, top);
+    bottom = Math.min(height, bottom);
+    element.hidden = right - left < 20 || bottom - top < 20;
+    if (!element.hidden) {
+      element.style.width = `${right - left}px`;
+      element.style.height = `${bottom - top}px`;
+      element.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    }
+  }
+
   const onVisibility = () => {
     cancelAnimationFrame(raf);
     if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
@@ -1108,6 +1234,30 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
 
   return {
     setStage: (s, l = 1) => { stage = s; local = l; },
+    setDuckView: (follow) => { duckView = follow; },
+    setProjects: garage.projectShelf.setProjects,
+    highlightProject: garage.projectShelf.setHighlight,
+    setBrowseLayout: garage.setBrowseLayout,
+    selectExhibitItem: garage.browseExhibits.select,
+    openExhibitPage: (page, onComplete) => {
+      if (opts.reducedMotion) return false;
+      if (exhibitFlight) return true;
+      garage.showPageScreen(page);
+      const nearScreen = Math.abs(stage - opts.exhibits.stages[page]) < 0.25 && !duckView;
+      exhibitFlight = {
+        page,
+        position: camera.position.clone(),
+        rotation: camera.quaternion.clone(),
+        start: performance.now(),
+        duration: nearScreen ? 1180 : 1640,
+        onComplete,
+      };
+      if (offsetOn) {
+        camera.clearViewOffset();
+        offsetOn = false;
+      }
+      return true;
+    },
     setPrompt: (i) => {
       if (i === promptIndex) return;
       promptIndex = i;
@@ -1117,7 +1267,6 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: { monoFont: stri
     },
     setPointer: (x, y) => pointer.set(x, y),
     setOrbit: (yaw, pitch) => orbit.set(THREE.MathUtils.clamp(yaw, -0.7, 0.7), pitch),
-    setXray: (on) => { xrayUser = on ? 1 : 0; },
     setInspect: (on) => {
       if (on === inspectOn) return;
       inspectOn = on;

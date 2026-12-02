@@ -38,10 +38,12 @@ export function buildPrinter(finish: ReturnType<typeof workshopFinishes>) {
     block(group, trim, [0.056, 0.003, 0.0015], [0.11, 0.285 + i * 0.009, -0.2035]);
   }
 
-  const door = new THREE.Group();
-  group.add(door);
-  door.position.z = 0.204;
   const doorWidth = 0.334, doorHeight = 0.375, doorY = 0.235;
+  const hinge = new THREE.Group(), door = new THREE.Group();
+  hinge.position.set(-doorWidth / 2, 0, 0.204);
+  door.position.x = doorWidth / 2;
+  group.add(hinge);
+  hinge.add(door);
   block(door, trim, [doorWidth, 0.018, 0.009], [0, doorY + doorHeight / 2 - 0.009, 0]);
   block(door, trim, [doorWidth, 0.018, 0.009], [0, doorY - doorHeight / 2 + 0.009, 0]);
   for (const side of [-1, 1]) {
@@ -76,9 +78,11 @@ export function buildPrinter(finish: ReturnType<typeof workshopFinishes>) {
   group.add(chamberLight);
   block(group, trim, [0.274, 0.012, 0.267], [0, 0.132, 0.014], 0.003);
   block(group, plate, [0.257, 0.004, 0.257], [0, 0.14, 0.014], 0.002);
-  block(group, filament, [0.082, 0.009, 0.064], [0, 0.147, 0.044], 0.003);
+  const sample = new THREE.Group();
+  group.add(sample);
+  block(sample, filament, [0.082, 0.009, 0.064], [0, 0.147, 0.044], 0.003);
   for (const x of [-0.033, 0.033]) {
-    block(group, filament, [0.014, 0.031, 0.057], [x, 0.166, 0.044], 0.003);
+    block(sample, filament, [0.014, 0.031, 0.057], [x, 0.166, 0.044], 0.003);
   }
 
   const gantry = new THREE.Group();
@@ -183,9 +187,13 @@ export function buildPrinter(finish: ReturnType<typeof workshopFinishes>) {
 
   return {
     group,
-    update(time: number) {
-      head.position.x = Math.sin(time * 1.4) * 0.055;
-      gantry.position.z = 0.042 + 0.021 * Math.sin(time * 0.83);
+    bed: new THREE.Vector3(0, 0.214, 0.083),
+    exit: new THREE.Vector3(0, 0.226, 0.318),
+    update(time: number, open: number, showSample: boolean) {
+      hinge.rotation.y = -open * Math.PI * 0.57;
+      sample.visible = showSample;
+      head.position.x = THREE.MathUtils.lerp(Math.sin(time * 1.4) * 0.055, -0.089, open);
+      gantry.position.z = THREE.MathUtils.lerp(0.042 + 0.021 * Math.sin(time * 0.83), -0.031, open);
     },
   };
 }
