@@ -130,7 +130,7 @@ html:has(body.rl-body) { overflow-anchor: none; }
   padding: 90px var(--pad) 130px;
   pointer-events: none;
 }
-.rl.rl--moving-section .rl-panels { visibility: hidden; }
+.rl.rl--moving-section .rl-panels, .rl.rl--moving-section .rl-hero-inner { visibility: hidden; }
 /* each step's copy sits on a solid card, so the scene never runs behind the text */
 .rl .rl-panel {
   position: relative;

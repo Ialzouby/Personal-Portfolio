@@ -7,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // Static routes
     const routes = [
         '',
+        '/about',
         '/portfolio',
         '/resume',
         '/research',

@@ -19,8 +19,13 @@ const nextConfig = {
     return [
       {
         source: '/lab/garage',
-        destination: '/lab',
-        permanent: false,
+        destination: '/',
+        permanent: true,
+      },
+      {
+        source: '/lab',
+        destination: '/',
+        permanent: true,
       },
       {
         source: '/blog',

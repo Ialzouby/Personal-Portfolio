@@ -53,7 +53,7 @@ export const metadata = {
 
 const About = () => {
   return (
-    <div>
+    <main>
       <section className="banner-section-fullheight br-bottom-n3">
         <div className="banner-tint-overlay"></div>
         <div className="container h-100">
@@ -72,7 +72,7 @@ const About = () => {
       {/* <WhatDo /> */}
       <NextProject />
       <Footer />
-    </div>
+    </main>
   );
 };
 

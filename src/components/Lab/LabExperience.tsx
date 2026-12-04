@@ -158,6 +158,7 @@ export default function LabExperience() {
     const canvas = canvasRef.current!;
     let disposed = false;
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pathname = window.location.pathname;
     const hash = window.location.hash;
     const anchorStage = ANCHOR_STAGES.get(hash);
     const anchor = anchorStage === undefined ? null : stageEls.current[anchorStage];
@@ -242,14 +243,16 @@ export default function LabExperience() {
       setActive(Math.round(stage));
     };
     const goToSection = (fragment: string, remember = true) => {
-      const destination = ANCHOR_STAGES.get(fragment);
+      const destination = fragment === "" ? 0 : ANCHOR_STAGES.get(fragment);
       if (destination === undefined) return false;
       const step = stageEls.current[destination];
       if (!step) return false;
 
       leaveLandingAnchor();
       cancelAnimationFrame(landingFrame);
-      if (remember && location.hash !== fragment) window.history.pushState(null, "", fragment);
+      if (remember && location.hash !== fragment) {
+        window.history.pushState(null, "", fragment || location.pathname + location.search);
+      }
       const moving = sceneRef.current?.travelToStage(destination, () => setMovingSection(false));
       setMovingSection(moving ?? false);
       setDuckView(false);
@@ -261,7 +264,9 @@ export default function LabExperience() {
     let historyFrame = 0;
     const onHistory = () => {
       cancelAnimationFrame(historyFrame);
-      historyFrame = requestAnimationFrame(() => goToSection(location.hash, false));
+      historyFrame = requestAnimationFrame(() => {
+        if (location.pathname === pathname) goToSection(location.hash, false);
+      });
     };
     window.addEventListener("popstate", onHistory);
     /* Drag sideways anywhere that isn't a control to orbit the scene; it eases back on release.
@@ -381,7 +386,7 @@ export default function LabExperience() {
     return true;
   };
 
-  const interceptNavigation = (href: string) => Boolean(jumpToSection.current?.(href)) || openExhibit(href);
+  const interceptNavigation = (href: string) => Boolean(jumpToSection.current?.(href === "/" ? "" : href)) || openExhibit(href);
   const onExhibitNavigate = (href: string, event: { preventDefault: () => void }) => {
     if (interceptNavigation(href)) event.preventDefault();
   };
@@ -401,6 +406,7 @@ export default function LabExperience() {
         projectsHref="#projects"
         sectionLinks={GARAGE_SECTIONS}
         interceptNavigation={interceptNavigation}
+        viewLink={{ href: "/about", label: "Traditional view" }}
       />
 
       {openingPage && (
@@ -622,8 +628,7 @@ export default function LabExperience() {
         </div>
         <div className="rl-rest" ref={(el) => { stageEls.current[CARDS.length + 1] = el; }}>
           <p className="rl-foot">
-            InMoov by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).<br />
-            Test build of the new home page.
+            InMoov by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).
           </p>
         </div>
       </main>

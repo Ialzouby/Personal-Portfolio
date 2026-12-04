@@ -16,10 +16,12 @@ import { sidebarsData } from "../../../../public/data/Sidebar";
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/Shared/ContactModal";
 
-const Header = ({ projectsHref, sectionLinks, interceptNavigation }: {
+const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigation, viewLink }: {
+  homeHref?: string;
   projectsHref?: string;
   sectionLinks?: Record<string, string>;
   interceptNavigation?: (href: string) => boolean;
+  viewLink?: { href: string; label: string };
 }) => {
   const path = usePathname();
   const onNavigate = (href: string, event: { preventDefault: () => void }) => {
@@ -27,7 +29,7 @@ const Header = ({ projectsHref, sectionLinks, interceptNavigation }: {
   };
   const navigation = sidebarsData.map((item) => {
     if (item.url === "/portfolio" && projectsHref) return { ...item, name: "Projects", url: projectsHref };
-    return { ...item, url: sectionLinks?.[item.url] ?? item.url };
+    return { ...item, url: item.url === "/" ? homeHref : sectionLinks?.[item.url] ?? item.url };
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
@@ -76,10 +78,14 @@ const Header = ({ projectsHref, sectionLinks, interceptNavigation }: {
       <header
         className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !sectionLinks ? "is-hidden" : ""}`}
       >
-        <div className="header-pill">
+        <div className={`header-pill${viewLink ? " has-view-link" : ""}`}>
           <div className="d-flex align-items-center justify-content-between gap-3">
             {/* Logo/Profile Section */}
-            <Link href="/" className="profile-link d-flex align-items-center gap-2 text-decoration-none">
+            <Link
+              href={homeHref}
+              onNavigate={interceptNavigation ? (event) => onNavigate(homeHref, event) : undefined}
+              className="profile-link d-flex align-items-center gap-2 text-decoration-none"
+            >
               <div className="header-profile-wrapper">
                 <div className="profile-ring"></div>
                 <Image
@@ -113,56 +119,63 @@ const Header = ({ projectsHref, sectionLinks, interceptNavigation }: {
               ))}
             </nav>
 
-            {/* Right Section - Desktop */}
-            <div className="d-none d-lg-flex align-items-center gap-2">
-              <div className="social-icons-group">
-                <Link
-                  href="https://www.linkedin.com/in/alzouby/"
-                  className="social-icon-header"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <PiLinkedinLogo size={18} />
+            <div className="d-flex align-items-center gap-2">
+              {viewLink && (
+                <Link className="header-view-link" href={viewLink.href} onClick={() => setMobileMenuOpen(false)}>
+                  {viewLink.label}
                 </Link>
-                <Link
-                  href="https://github.com/Ialzouby"
-                  className="social-icon-header"
-                  target="_blank"
-                  rel="noopener noreferrer"
+              )}
+              {/* Right Section - Desktop */}
+              <div className="d-none d-lg-flex align-items-center gap-2">
+                <div className="social-icons-group">
+                  <Link
+                    href="https://www.linkedin.com/in/alzouby/"
+                    className="social-icon-header"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <PiLinkedinLogo size={18} />
+                  </Link>
+                  <Link
+                    href="https://github.com/Ialzouby"
+                    className="social-icon-header"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <PiGithubLogo size={18} />
+                  </Link>
+                  <Link
+                    href="https://scholar.google.com/citations?user=G51wdWQAAAAJ&hl=en"
+                    className="social-icon-header"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Google Scholar"
+                  >
+                    <PiGraduationCap size={18} />
+                  </Link>
+                </div>
+                {/* <div className="theme-divider"></div> */}
+                {/* <ThemeButton /> */}
+                <button
+                  onClick={() => setIsContactOpen(true)}
+                  className="contact-btn d-flex align-items-center gap-2"
                 >
-                  <PiGithubLogo size={18} />
-                </Link>
-                <Link
-                  href="https://scholar.google.com/citations?user=G51wdWQAAAAJ&hl=en"
-                  className="social-icon-header"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Google Scholar"
-                >
-                  <PiGraduationCap size={18} />
-                </Link>
+                  <PiPaperPlaneTilt />
+                  <span>Let's Talk</span>
+                </button>
               </div>
-              {/* <div className="theme-divider"></div> */}
-              {/* <ThemeButton /> */}
-              <button
-                onClick={() => setIsContactOpen(true)}
-                className="contact-btn d-flex align-items-center gap-2"
-              >
-                <PiPaperPlaneTilt />
-                <span>Let's Talk</span>
-              </button>
-            </div>
 
-            {/* Mobile Menu Toggle */}
-            <div className="d-flex d-lg-none align-items-center gap-3">
-              {/* <ThemeButton /> */}
-              <button
-                className="mobile-menu-toggle"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                aria-label="Toggle menu"
-              >
-                {mobileMenuOpen ? <PiX size={24} /> : <PiList size={24} />}
-              </button>
+              {/* Mobile Menu Toggle */}
+              <div className="d-flex d-lg-none align-items-center gap-3">
+                {/* <ThemeButton /> */}
+                <button
+                  className="mobile-menu-toggle"
+                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                  aria-label="Toggle menu"
+                >
+                  {mobileMenuOpen ? <PiX size={24} /> : <PiList size={24} />}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -16,11 +16,11 @@ export default function WithLayout({
   const path = usePathname();
   // The floating pill header is fixed, so every page except the home banner
   // (which already sits under it full-height) needs room at the top.
-  const isHome = path === "/";
+  const isHome = path === "/about";
 
   return (
     <div className="d-flex flex-column">
-      <Header />
+      <Header homeHref="/about" viewLink={{ href: "/", label: "Garage view" }} />
       {/* <BottomNav /> */}
       <div className={`main-content w-100 ${isHome ? "" : "floating-header-offset"}`}>{children}</div>
     </div>

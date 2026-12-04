@@ -618,6 +618,55 @@ html[data-theme="dark"] .banner-tint-overlay,
   }
 }
 
+.header-view-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(var(--p1), 0.34);
+  border-radius: 9999px;
+  background: rgba(var(--p1), 0.08);
+  color: rgba(var(--n5), 0.94);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.header-view-link:hover {
+  background: rgba(var(--p1), 0.15);
+  color: rgba(var(--n5), 1);
+}
+.header-view-link:focus-visible {
+  outline: 2px solid rgb(var(--p1));
+  outline-offset: 2px;
+}
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .header-pill.has-view-link > .d-flex {
+    gap: 8px !important;
+  }
+  .header-pill.has-view-link nav {
+    gap: 2px !important;
+  }
+  .header-pill.has-view-link .nav-link {
+    padding-inline: 6px !important;
+    font-size: 0.875rem;
+    letter-spacing: 0;
+  }
+  .header-pill.has-view-link .header-view-link {
+    padding-inline: 9px;
+  }
+  .header-pill.has-view-link .social-icons-group {
+    gap: 4px;
+    padding: 3px;
+  }
+  .header-pill.has-view-link .contact-btn {
+    padding-inline: 12px !important;
+    white-space: nowrap;
+  }
+}
+
 /* The home banner is the one page with no reserved header space, so its
    centring must not spill upward under the fixed pill on short viewports.
    Overrides Bootstrap's .justify-content-center, hence the !important. */

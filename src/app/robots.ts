@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
         rules: {
             userAgent: '*',
             allow: '/',
-            disallow: ['/private/', '/lab'],
+            disallow: '/private/',
         },
         sitemap: 'https://issam.up.railway.app/sitemap.xml',
     }
