@@ -16,8 +16,7 @@ type Part = {
 };
 
 /* What the tour says about each part. The order is the pin numbers on the robot.
-   The servo counts are the quantities in the InMoov bill of materials (inmoov.fr,
-   "default hardware map"): 10 + 2 + 8 + 2 + 2 + 1 + 2 + 4 = 31. */
+   The servo counts come from the reference bill of materials. */
 const PARTS: Part[] = [
   {
     id: "boards",
@@ -57,9 +56,9 @@ const PARTS: Part[] = [
     id: "servos",
     name: "A servo in every joint",
     where: "Whole body",
-    body: "Every joint has its own actuator. The InMoov parts list calls for 31 servos:",
+    body: "Every joint has its own actuator. The reference build calls for 31 servos:",
     rows: [["Fingers", 10], ["Wrists", 2], ["Arms and shoulders", 8], ["Head", 2], ["Neck", 2], ["Jaw", 1], ["Eyes", 2], ["Stomach", 4]],
-    note: "Counted from the InMoov bill of materials.",
+    note: "Counted from the reference bill of materials.",
   },
   {
     id: "actuators",
@@ -146,7 +145,7 @@ export default function RobotInspector({ open, onClose, scene }: { open: boolean
       ))}
 
       <aside className="rl-inspect-panel">
-        <p className="rl-index">InMoov, built in my garage</p>
+        <p className="rl-index">Humanoid built in my garage</p>
         <h2 className="rl-inspect-title">Inside the robot</h2>
         <p className="rl-inspect-lede">Pick a part to fly to it. Drag the robot to turn it.</p>
         <ol className="rl-inspect-list">

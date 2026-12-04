@@ -1,4 +1,4 @@
-/* The 3D scene behind /lab: the InMoov robot, the motion model living inside its head,
+/* The 3D scene behind the garage: the humanoid robot, the motion model living inside its head,
    and a Mixamo character beside it performing the same motion.
    Plain three.js, no React wrapper, so the whole thing mounts and disposes in one place.
    The animation is an illustration of the pipeline, not live model output. */
@@ -199,8 +199,8 @@ function driveHuman(h: Human, c: Pose, lookX: number, lookY: number) {
   }
 }
 
-/* ---- the robot: InMoov, assembled from its printed-part meshes with every servo joint
-   kept as a named node. InMoov has no legs, so it takes the upper body of each motion. */
+/* ---- the humanoid, assembled from printed-part meshes with each servo joint kept
+   as a named node. It uses the upper body of each motion. */
 /* The model's torso, chest plate and two stomach sections each arrive as one big shell, but on
    the real robot each was printed as several smaller pieces and joined. This cuts a shell the
    way a print bed forces you to: left and right halves, bands about a bed tall, and front and
@@ -441,7 +441,7 @@ export type LabScene = {
   dispose: () => void;
 };
 
-/* One stage: the InMoov robot at the origin with the Mixamo character beside it.
+/* One stage: the humanoid robot at the origin with the Mixamo character beside it.
    Page stages: 0 hero (robot), 1 language (words arriving at its head), 2 model (inside the
    head), 3 motion (the character), 4 robot (see-through, gears turning), 5 pulled back. */
 export function createLabScene(canvas: HTMLCanvasElement, opts: {
@@ -546,7 +546,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const NERVE_LINKS = ["head_base_link", "_shoulder_base_link", "_forearm_link", "_hand_link"];
   let nerveNodes: THREE.Object3D[][] = [];
   let hardware: Hardware | null = null;
-  const robot = loadRobot(loader, "/models/inmoov.glb", () => pal, (r) => {
+  const robot = loadRobot(loader, "/models/humanoid.glb", () => pal, (r) => {
     r.root.updateWorldMatrix(true, true);
     const head = r.model!.getObjectByName("head_link"), skull = r.model!.getObjectByName("skull_link");
     if (head && skull) {

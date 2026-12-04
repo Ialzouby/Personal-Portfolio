@@ -21,11 +21,11 @@ export const HARDWARE = ["boards", "breakouts", "battery", "speaker", "cameras",
 export type HardwareId = (typeof HARDWARE)[number];
 
 /* Which joints run on home-built actuators instead of bought servos. ASSUMPTION: the eight
-   arm and shoulder joints, the priciest servo line in the InMoov parts list. Edit this list
+   arm and shoulder joints, the priciest servos in the reference parts list. Edit this list
    to match the real robot; anything not listed is drawn as a regular servo. */
 const HOMEBUILT = ["shoulder_out", "shoulder_lift", "upper_arm_roll", "elbow_flex"];
 /* The head has one breakout board, so one ribbon. ASSUMPTION: it runs to the left board, as
-   the head does in the stock InMoov wiring. */
+   the head does in the reference wiring. */
 const HEAD_BOARD: "L" | "R" = "L";
 
 export type Hardware = {
@@ -371,8 +371,8 @@ export function buildHardware(scene: THREE.Scene, model: THREE.Object3D, accent:
 
   /* ---- an actuator at every joint ----
      Local frame: the output shaft is +z through the origin, the case hangs below it and
-     runs along +x; `tail` is where the lead leaves. Three bought sizes (the InMoov parts
-     list's large, standard and micro servos) and one home-built gear-motor actuator. */
+     runs along +x; `tail` is where the lead leaves. Three bought sizes (large, standard
+     and micro servos) and one home-built gear-motor actuator. */
   const servoCase = mat(["servos"], { color: 0x16181b, roughness: 0.6 });
   const servoLabel = mat(["servos"], { color: accent, roughness: 0.5 });
   const servo = (L: number, W: number, H: number) => {

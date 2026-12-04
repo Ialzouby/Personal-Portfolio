@@ -20,8 +20,8 @@ const STEPS = [
   {
     key: "Built",
     title: "It started in a garage.",
-    body: "This is an InMoov, an open-source humanoid. Scroll to watch its parts fly from the printer and assemble on the robot stand.",
-    specs: [["Platform", "InMoov, an open-source humanoid"], ["Build", "3D printed and assembled by hand"]],
+    body: "Scroll to watch this humanoid’s parts fly from the printer and assemble on the robot stand.",
+    specs: [["Platform", "Open-source humanoid"], ["Build", "3D printed and assembled by hand"]],
   },
   {
     key: "Trained",
@@ -39,7 +39,7 @@ const STEPS = [
     key: "Deployed",
     title: "Then on the real joints.",
     body: "Same motion, now sent to the robot. The covers are see-through at this step, so the signal path and the gears are visible.",
-    specs: [["Stack", "ROS 2, Python, C++"], ["Control", "Reinforcement learning"], ["Shown", "Upper body only (InMoov has no legs); gears are illustrative"]],
+    specs: [["Stack", "ROS 2, Python, C++"], ["Control", "Reinforcement learning"], ["Shown", "Upper body with illustrative gears"]],
   },
 ];
 const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: ExhibitPage }> = {
@@ -628,7 +628,7 @@ export default function LabExperience() {
         </div>
         <div className="rl-rest" ref={(el) => { stageEls.current[CARDS.length + 1] = el; }}>
           <p className="rl-foot">
-            InMoov by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).
+            Humanoid model by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).
           </p>
         </div>
       </main>

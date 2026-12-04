@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-// Start beside the InMoov in the opening shot, then loop through the clear aisles.
+// Start beside the humanoid in the opening shot, then loop through the clear aisles.
 const route = new THREE.CatmullRomCurve3([
   [-0.65, -1.38], [1.08, -1.34], [2.60, 0.19], [4.50, 2.82], [4.56, 4.88],
   [2.82, 5.94], [-0.06, 5.75], [-2.78, 4.69], [-3.55, 2.82], [-2.90, 0.87], [-2.25, -0.66],
