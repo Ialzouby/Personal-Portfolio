@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Shared/Header/Header";
-import { PROMPTS, type LabScene } from "./scene";
+import { PROMPTS, type LabScene, type Tour } from "./scene";
 import { deployedAppPreview } from "../../../public/data/ResearchDeployedData";
 import RobotInspector from "./RobotInspector";
 import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, GARAGE_STOP_ORDER, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage, type GarageStopId } from "./content";
@@ -13,6 +14,11 @@ import { EXHIBIT_ITEMS, EXHIBIT_LAYOUTS, type BrowseSection } from "./exhibitIte
 import { TOOL } from "./tool";
 import "./lab.css";
 
+/* The cards and controls over the scene are set in IBM Plex Sans, with Plex Mono for file names
+   and counts. The site's own Jost stays on its header and on the introduction. */
+const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex", display: "swap" });
+const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" });
+
 /* The page is one scroll through the garage. First the robot's story, one beat per step
    (the robot is the subject, not the builder), then the camera goes along the back wall,
    where the rest of the portfolio hangs as real things. Each stop has a small card. */
@@ -20,33 +26,33 @@ const STEPS = [
   {
     key: "Built",
     title: "It started in a garage.",
-    body: "Scroll to watch this humanoid’s parts fly from the printer and assemble on the robot stand.",
-    specs: [["Platform", "Open-source humanoid"], ["Build", "3D printed and assembled by hand"]],
+    body: "Scroll to watch the parts fly from the printer and assemble on the stand.",
+    specs: [["Platform", "Open-source humanoid"], ["Build", "3D printed, assembled by hand"]],
   },
   {
     key: "Trained",
     title: "The model in its head is PhD research.",
-    body: "This is the inside of its head. A sentence goes in through CLIP. A masked transformer fills in motion tokens over a few passes, keeping the ones it is sure of, and a decoder turns them into poses.",
+    body: "A sentence goes in through CLIP. A masked transformer fills in motion tokens, and a decoder turns them into poses.",
     specs: [["Model", "MMM-272: VQ-VAE + masked transformer"], ["Trained with", "PyTorch on HumanML3D"]],
   },
   {
     key: "Virtual",
     title: "It runs on a digital character first.",
-    body: "Before a motor turns, the output drives a digital character. Each frame includes 272 numbers with joint rotations for Unity, Unreal or Blender. The preview uses sample motions.",
-    specs: [["Pose", "272 numbers per frame"], ["Rotations", "SMPL, recovered directly"]],
+    body: "Before a motor turns, the output drives a digital character. The preview uses sample motions.",
+    specs: [["Pose", "272 numbers per frame"], ["Rotations", "SMPL, recovered directly"], ["Works in", "Unity, Unreal, Blender"]],
   },
   {
     key: "Deployed",
     title: "Then on the real joints.",
-    body: "Same motion, now sent to the robot. The covers are see-through at this step, so the signal path and the gears are visible.",
+    body: "The same motion, sent to the robot. The covers are see-through here to show the signal path and the gears.",
     specs: [["Stack", "ROS 2, Python, C++"], ["Control", "Reinforcement learning"], ["Shown", "Upper body with illustrative gears"]],
   },
 ];
 const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: ExhibitPage }> = {
-  Work: { title: "Projects", body: "Hover over a build or tap its tag to see the project." },
-  Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor and running as a platform you can try. Its home page is on the screen." },
-  Research: { title: "Research", body: "Hover or tap a paper to read its summary.", exhibit: "research" },
-  Speaking: { title: "Speaking", body: "Hover or tap an event to see its photo and details.", exhibit: "speaking" },
+  Work: { title: "Projects", body: "Hover a build or tap its tag." },
+  Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor. Its home page is on the screen." },
+  Research: { title: "Research", body: "Hover or tap a paper for its summary.", exhibit: "research" },
+  Speaking: { title: "Speaking", body: "Hover or tap an event for its photo and details.", exhibit: "speaking" },
   Talks: { title: "Presentations", body: "", exhibit: "presentations" },
   Affiliations: { title: "Affiliations", body: "" },
   Hackathons: { title: "Hackathons", body: "A badge on the rail for every result. Six so far." },
@@ -55,6 +61,19 @@ const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: E
 };
 const STOPS = GARAGE_STOP_ORDER.map((key) => ({ key, ...STOP_COPY[key] }));
 const CARDS = [...STEPS, ...STOPS];
+/* Shown once: as the page's last line on a wide screen, inside the last card on a tall one. */
+const CREDITS = (
+  <>
+    Humanoid model by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).
+  </>
+);
+/** a label with a shorter form for narrow screens; the stylesheet shows one of the two */
+const Label = ({ full, short }: { full: string; short: string }) => (
+  <>
+    <span className="rl-long">{full}</span>
+    <span className="rl-short">{short}</span>
+  </>
+);
 const PROJECT_STAGE = CARDS.findIndex((card) => card.key === "Work") + 1;
 const EXHIBIT_STAGES = Object.fromEntries(
   STOPS.flatMap(({ exhibit }, i) => exhibit ? [[exhibit, STEPS.length + i + 1]] : []),
@@ -142,11 +161,14 @@ export default function LabExperience() {
   const [active, setActive] = useState(0);
   const [webgl, setWebgl] = useState(true);
   const [inspect, setInspect] = useState(false);
+  const [inspectTour, setInspectTour] = useState<Tour>("inmoov");
+  const [inspectBuild, setInspectBuild] = useState<number | false>(false); // open min-E or BUD-E v2 on this assembly step
   const [duckReady, setDuckReady] = useState(false);
   const [duckView, setDuckView] = useState(false);
   const [collection, setCollection] = useState(0);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const inspectBtn = useRef<HTMLButtonElement>(null);
+  const heroInner = useRef<HTMLDivElement>(null);
   const wasInspecting = useRef(false);
   // leaving the tour puts keyboard focus back on the button that opened it (once it is visible again)
   useEffect(() => {
@@ -210,12 +232,22 @@ export default function LabExperience() {
         }
         alignLandingAnchor();
         onScroll();
+        // ?inside=min-e, ?inside=bud-e-v2 (or ?inside=inmoov) opens straight into the tour, so a robot can be shared as a link;
+        // ?inside=min-e-build or ?inside=bud-e-v2-build opens it on the assembly steps, and &step=12 on that step
+        const inside = new URLSearchParams(window.location.search).get("inside");
+        if (inside) {
+          setInspectTour(inside.startsWith("min-e") ? "mine" : inside.startsWith("bud-e-v2") ? "budev2" : "inmoov");
+          const at = Number(new URLSearchParams(window.location.search).get("step"));
+          setInspectBuild(inside.endsWith("-build") && (Number.isInteger(at) && at > 0 ? at - 1 : 0));
+          setInspect(true);
+        }
       })
       .catch(() => setWebgl(false));
 
     /* The page stage is a continuous number: 0 the hero, then one per card. Each step holds
        the camera for the first part of its scroll, then travels on; `local` is the 0-1
        progress through that hold, which is what drives the assembly in step 1. */
+    const stackedScreen = matchMedia("(max-aspect-ratio: 9/10)");
     const onScroll = () => {
       const vh = window.innerHeight;
       const tops = stageEls.current.map((el) => (el ? el.getBoundingClientRect().top : 0));
@@ -231,6 +263,15 @@ export default function LabExperience() {
         }
       }
       sceneRef.current?.setStage(stage, local);
+      // On a tall screen the introduction is fixed at the foot of the screen (lab.css): it fades out over the
+      // first third of the way to the first card, and stops taking taps once it is mostly gone.
+      const hero = heroInner.current;
+      if (hero) {
+        const o = 1 - clamp01((stage - 0.03) / 0.3), fixed = stackedScreen.matches;
+        hero.style.setProperty("--hero", o.toFixed(3));
+        hero.inert = fixed && o < 0.6;
+        hero.style.visibility = fixed && o <= 0 ? "hidden" : "";
+      }
       panelEls.current.forEach((el, i) => {
         if (!el) return;
         const d = stage - (i + 1);
@@ -392,7 +433,7 @@ export default function LabExperience() {
   };
 
   return (
-    <div className={`rl ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""} ${duckView ? "rl--duck" : ""} ${openingPage ? "rl--opening-exhibit" : ""} ${movingSection ? "rl--moving-section" : ""}`}>
+    <div className={`rl ${plex.variable} ${plexMono.variable} ${webgl ? "" : "rl--flat"} ${inspect ? "rl--inspect" : ""} ${duckView ? "rl--duck" : ""} ${openingPage ? "rl--opening-exhibit" : ""} ${movingSection ? "rl--moving-section" : ""}`}>
       <div className="rl-bg" aria-hidden="true" />
       <canvas ref={canvasRef} className="rl-canvas" aria-hidden="true" />
       {webgl && (
@@ -424,7 +465,7 @@ export default function LabExperience() {
 
       <main>
         <section className="rl-hero" ref={(el) => { stageEls.current[0] = el; }}>
-          <div className="rl-hero-inner">
+          <div className="rl-hero-inner" ref={heroInner}>
             <p className="rl-hero-who">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="rl-face" src="/headshot.png" alt="" width={44} height={44} />
@@ -623,31 +664,38 @@ export default function LabExperience() {
                   <li><a href="/IssamAlzouby-CV.pdf" className="rl-link" target="_blank" rel="noreferrer">CV</a></li>
                 </ul>
               )}
+              {g.key === "End" && <p className="rl-credits">{CREDITS}</p>}
             </article>
           ))}
         </div>
         <div className="rl-rest" ref={(el) => { stageEls.current[CARDS.length + 1] = el; }}>
-          <p className="rl-foot">
-            Humanoid model by Gaël Langevin (CC BY-NC) and <a href="https://github.com/apirrone/Open_Duck_Mini/tree/v2">Open Duck Mini v2</a> (Apache 2.0). Character: Mixamo X Bot. Workshop tools and materials: Poly Haven (CC0).
-          </p>
+          <p className="rl-foot">{CREDITS}</p>
         </div>
       </main>
 
       {webgl && duckReady && (
         <button type="button" className="rl-chip rl-duck-view" onClick={() => setDuckView(!duckView)}>
-          {duckView ? "Back to garage" : "Follow OpenDuck Mini"}
+          {duckView ? "Back to garage" : <Label full="Follow OpenDuck Mini" short="Follow the duck" />}
         </button>
       )}
 
       {webgl && (
         <div className={`rl-tools ${robotInView ? "is-on" : ""}`} role="group" aria-label="Robot controls">
-          <button type="button" ref={inspectBtn} className="rl-chip" onClick={() => setInspect(true)}>
-            See inside the robot
+          {/* on a narrow screen the chips carry the robots' names alone, and this word says what they open */}
+          <span className="rl-tools-lead" aria-hidden="true">Look inside</span>
+          <button type="button" ref={inspectBtn} className="rl-chip" onClick={() => { setInspectTour("inmoov"); setInspectBuild(false); setInspect(true); }}>
+            <Label full="See inside the robot" short="InMoov" />
+          </button>
+          <button type="button" className="rl-chip" onClick={() => { setInspectTour("mine"); setInspectBuild(false); setInspect(true); }}>
+            <Label full="See the min-E plan" short="min-E" />
+          </button>
+          <button type="button" className="rl-chip" onClick={() => { setInspectTour("budev2"); setInspectBuild(0); setInspect(true); }}>
+            <Label full="See the BUD-E v2 build" short="BUD-E v2" />
           </button>
           <span className="rl-tools-hint">Drag to rotate</span>
         </div>
       )}
-      {webgl && <RobotInspector open={inspect} scene={sceneRef} onClose={() => setInspect(false)} />}
+      {webgl && <RobotInspector key={inspectTour} open={inspect} scene={sceneRef} initial={inspectTour} initialBuild={inspectBuild} onClose={() => setInspect(false)} />}
     </div>
   );
 }

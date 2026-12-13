@@ -13,6 +13,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
         '/research',
         '/speaking',
         '/presentations',
+        '/minmoov',
+        '/bud-e-v2',
         '/contact',
     ].map((route) => ({
         url: `${baseUrl}${route}`,

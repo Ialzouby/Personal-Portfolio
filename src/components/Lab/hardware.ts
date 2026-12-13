@@ -42,7 +42,7 @@ const HALF = Math.PI / 2;
 const vec = (p: V3) => new THREE.Vector3(p[0], p[1], p[2]);
 
 /* Collects primitives by material, then bakes one mesh per material. */
-class Kit {
+export class Kit {
   private bins = new Map<THREE.Material, THREE.BufferGeometry[]>();
   add(mat: THREE.Material, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) {
     geo.translate(x, y, z);
@@ -70,7 +70,7 @@ class Kit {
   }
 }
 
-function boardTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+export function boardTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const cv = document.createElement("canvas");
   cv.width = w; cv.height = h;
   draw(cv.getContext("2d")!);
@@ -80,7 +80,7 @@ function boardTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) 
   return tex;
 }
 /* copper traces: right-angled runs between random points, with a via at each end */
-function traces(c: CanvasRenderingContext2D, w: number, h: number, n: number, line: string, via: string, seed: number) {
+export function traces(c: CanvasRenderingContext2D, w: number, h: number, n: number, line: string, via: string, seed: number) {
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
   c.lineWidth = 2;
@@ -467,7 +467,7 @@ export function buildHardware(scene: THREE.Scene, model: THREE.Object3D, accent:
     anchors,
     glow: (id, k) => {
       HARDWARE.forEach((h) => lit[h].forEach((m) => { m.emissiveIntensity = 0; }));
-      if (id) lit[id].forEach((m) => { m.emissiveIntensity = k * (m.userData.gain as number); });
+      if (id) lit[id]?.forEach((m) => { m.emissiveIntensity = k * (m.userData.gain as number); });
     },
   };
 }

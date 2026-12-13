@@ -6,7 +6,12 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { buildHardware, HARDWARE, type Hardware, type HardwareId } from "./hardware";
+import { buildHardware, type Hardware, type HardwareId } from "./hardware";
+import { buildMinE, type MinE } from "./minE";
+import { buildBudEv2 } from "./budEv2Scene";
+import { ALL_VIEW as BUDE_ALL, FLAT as BUDE_FLAT, TOPICS as BUDE_TOPICS } from "./budEv2";
+import { FLAT, PLAY, REGION_START, SPOTS, STAGGER, TRAY, regionOf, settleSeconds, type Demo, type FlatStep, type Region } from "./minEAssembly";
+import { SCALE as MINE_SCALE, WAIST as MINE_WAIST, WAIST_FULL, bodyPose, type GroupId } from "./minEPlan";
 import { buildGarage, type GarageData } from "./garage";
 import { EXHIBIT_PAGE_IDS, type ExhibitPage } from "./content";
 import type { BrowseSection } from "./exhibitItems";
@@ -253,6 +258,16 @@ function slicePrinted(geo: THREE.BufferGeometry, toBody: THREE.Matrix4, band = 0
   });
 }
 
+/* A printed part from one of min-E's own models (metres at min-E's size, y up): creased normals,
+   and UVs that stack the layer lines upward at the pitch they have on the robot. */
+function printed(geo: THREE.BufferGeometry) {
+  const g = toCreasedNormals(geo, 0.7);
+  const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[i * 2] = ((pos.getX(i) + pos.getZ(i)) * 30) / MINE_SCALE; uv[i * 2 + 1] = pos.getY(i) / (0.012 * MINE_SCALE); }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 type Robot = { root: THREE.Group; ready: boolean; model?: THREE.Object3D; mats?: Record<string, THREE.MeshStandardMaterial>; joints: Record<string, { node: THREE.Object3D; rest: THREE.Quaternion; axis: THREE.Vector3 }> };
 function loadRobot(loader: GLTFLoader, url: string, pal: () => Palette, onReady?: (r: Robot) => void): Robot {
   const r: Robot = { root: new THREE.Group(), ready: false, joints: {} };
@@ -432,14 +447,25 @@ export type LabScene = {
   setOrbit: (yaw: number, pitch: number) => void;
   /** the "inside the robot" tour: the story steps aside and the camera orbits the robot freely */
   setInspect: (on: boolean) => void;
+  /** which robot the tour shows: the InMoov as built, the plan for min-E at 64% of its size, or BUD-E v2 from its print kit */
+  setTour: (which: Tour) => void;
   /** fly to one part and light it up; null goes back to the whole robot */
-  inspectPart: (id: HardwareId | null) => void;
+  inspectPart: (id: string | null) => void;
+  /** min-E and BUD-E v2: show the build as it stands at this assembly step; null goes back to the finished robot */
+  inspectStep: (index: number | null) => void;
+  /** play the current step's arrival again */
+  inspectReplay: () => void;
+  /** page elements for a step: rings the scene keeps on the step's spots, and name tags under its waiting pieces */
+  setStepMarks: (spots: Record<number, HTMLElement | null>, tags: Record<number, HTMLElement | null>) => void;
   inspectOrbit: (dYaw: number, dPitch: number) => void;
   inspectZoom: (factor: number) => void;
   /** page elements the scene keeps pinned over each part while the tour is open */
-  setPins: (pins: Partial<Record<HardwareId, HTMLElement | null>>) => void;
+  setPins: (pins: Record<string, HTMLElement | null>) => void;
+  /** how much of the screen's width the tour's card covers on the left, and how much is kept clear on the right, 0 to 1 */
+  setInspectFrame: (left: number, right: number) => void;
   dispose: () => void;
 };
+export type Tour = "inmoov" | "mine" | "budev2";
 
 /* One stage: the humanoid robot at the origin with the Mixamo character beside it.
    Page stages: 0 hero (robot), 1 language (words arriving at its head), 2 model (inside the
@@ -546,6 +572,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const NERVE_LINKS = ["head_base_link", "_shoulder_base_link", "_forearm_link", "_hand_link"];
   let nerveNodes: THREE.Object3D[][] = [];
   let hardware: Hardware | null = null;
+  let minE: MinE | null = null;
   const robot = loadRobot(loader, "/models/humanoid.glb", () => pal, (r) => {
     r.root.updateWorldMatrix(true, true);
     const head = r.model!.getObjectByName("head_link"), skull = r.model!.getObjectByName("skull_link");
@@ -614,9 +641,13 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     // the real hardware, shown only in the "inside the robot" tour
     hardware = buildHardware(scene, r.model!, ACCENT);
     hardware.groups.forEach((g) => { g.visible = false; });
+    // the plan for the next build, shown as the tour's second robot
+    minE = buildMinE(scene, ACCENT, opts.monoFont);
   });
   const robotFig = newFigure(6);
   scene.add(robot.root);
+  // the third robot of the tour stands in the InMoov's place, on its own board; its model loads when it is first asked for
+  const budE = buildBudEv2(scene, loader, { accent: ACCENT, reducedMotion: opts.reducedMotion, layers: layerLines() });
   const standMat = new THREE.MeshStandardMaterial({ color: pal.stand, roughness: 0.4, metalness: 0.85, roughnessMap: brushed() });
   const lathe: [number, number][] = [[0, 0], [0.33, 0], [0.342, 0.012], [0.342, 0.046], [0.326, 0.062], [0.075, 0.066], [0.055, 0.092], [0.036, 0.104], [0, 0.104]];
   const base = new THREE.Mesh(new THREE.LatheGeometry(lathe.map(([x, y]) => new THREE.Vector2(x, y)), 96), standMat);
@@ -624,13 +655,54 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const bolts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.013, 0.013, 0.012, 6), standMat, 6);
   for (let i = 0; i < 6; i++) bolts.setMatrixAt(i, m4.makeTranslation(Math.cos(i * 1.0472) * 0.27, 0.069, Math.sin(i * 1.0472) * 0.27));
   bolts.castShadow = true;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0254, 0.0254, 1.06, 32), new THREE.MeshStandardMaterial({ color: 0xcfd6dd, roughness: 0.18, metalness: 1 }));
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xcfd6dd, roughness: 0.18, metalness: 1 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0254, 0.0254, 1.06, 32), poleMat);
   pole.position.y = 0.6;
   pole.castShadow = true;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.005, 8, 128), new THREE.MeshBasicMaterial({ color: ACCENT }));
+  const ringMat = new THREE.MeshBasicMaterial({ color: ACCENT });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.005, 8, 128), ringMat);
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.068;
   scene.add(base, bolts, pole, ring);
+
+  /* ---- min-E's legs ----
+     Lecagnois's 64% leg files, one mesh per printed section, standing as the sections were
+     fitted to each other. min-e-legs.glb holds the right leg (metres, x to the robot's left,
+     y up from the underside of the waist, z forward); the left is its mirror image. They hang
+     under the robot's waist and take its size, so they shrink with the body when the tour
+     changes robot. Loaded the first time the tour shows min-E. */
+  type LegPart = { mesh: THREE.Mesh; region: Region; base: THREE.MeshStandardMaterial };
+  let legs: { group: THREE.Group; cover: THREE.MeshStandardMaterial; frame: THREE.MeshStandardMaterial; parts: LegPart[] } | null = null;
+  let legsAsked = false;
+  const loadLegs = () => {
+    if (legsAsked || !robot.ready || !robot.mats) return;
+    legsAsked = true;
+    const cover = robot.mats.cover.clone(), frame = robot.mats.frame.clone();
+    cover.transparent = frame.transparent = true;
+    loader.load("/models/min-e-legs.glb", (gltf) => {
+      const group = new THREE.Group(), parts: LegPart[] = [], found: THREE.Mesh[] = [];
+      group.rotation.y = Math.PI / 2;        // the root is turned a quarter; the legs are drawn in the room's frame
+      group.scale.setScalar(1 / MINE_SCALE); // drawn at min-E's size, under a root that shrinks to it
+      group.position.y = WAIST_FULL;
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh); });
+      for (const src of found) {
+        const geo = printed(src.geometry), base = src.userData.dark ? frame : cover;
+        src.geometry.dispose();
+        for (const side of [1, -1]) {
+          const mesh = new THREE.Mesh(geo, base);
+          mesh.name = `${src.name}_${side > 0 ? "r" : "l"}`;
+          mesh.scale.x = side;
+          mesh.castShadow = mesh.receiveShadow = true;
+          group.add(mesh);
+          parts.push({ mesh, region: src.userData.region as Region, base });
+        }
+      }
+      group.visible = false;
+      robot.root.add(group);
+      legs = { group, cover, frame, parts };
+      if (buildMeshes) { buildMeshes.push(...parts.map((p) => buildMesh(p.mesh, p.region, p.base))); buildDirty = true; }
+    });
+  };
 
   // nerves: head -> neck -> shoulder -> elbow -> hand on each side, plus words -> head
   const NERVE_PTS = 5, PER_NERVE = 14;
@@ -782,11 +854,285 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     servos: [0.5, 0.1, 2.0, [0, 1.36, 0]],
     actuators: [-0.6, 0.2, 1.25, [-0.12, 1.45, 0]],
   };
+  // a fifth number is how far to step back on a phone, for a view wider than the default allows
+  const MINE_VIEWS: Record<GroupId | "all", [number, number, number, [number, number, number], number?]> = {
+    all: [0.5, 0.1, 2.55, [0, 0.7, 0]],
+    size: [0.3, 0.05, 2.8, [0, 0.69, 0]],
+    computers: [Math.PI - 0.22, 0.08, 0.52, [0, 0.956, -0.035]],
+    drivers: [Math.PI + 0.35, 0.1, 1.05, [0, 0.9, -0.03]],
+    power: [Math.PI + 0.3, 0.08, 0.6, [-0.03, 0.96, -0.04]],
+    servos: [0.45, 0.1, 1.5, [0, 0.93, 0]],
+    senses: [-0.35, 0.03, 0.7, [0, 1.12, 0.04]],
+    wiring: [Math.PI - 0.14, 0.08, 1.18, [0, 0.98, -0.03], 1.62],
+  };
+  const BUDE_VIEWS: Record<string, [number, number, number, [number, number, number], number?]> = { all: BUDE_ALL, ...Object.fromEntries(BUDE_TOPICS.map((topic) => [topic.id, topic.view])) };
   const viewGoal: View = { yaw: 0, pitch: 0, dist: 3, target: new THREE.Vector3() };
   const viewCur: View = { yaw: 0, pitch: 0, dist: 3, target: new THREE.Vector3() };
-  let inspectOn = false, camMode: "story" | "inspect" | "return" = "story", insp = 0, focus: HardwareId | null = null;
+  let inspectOn = false, camMode: "story" | "inspect" | "return" = "story", insp = 0, focus: string | null = null;
   let hwShown = false, offsetOn = false, tourT = 0;
-  let pins: Partial<Record<HardwareId, HTMLElement | null>> = {};
+  /* A phone's browser bars come and go as the page scrolls. The canvas is as tall as the screen
+     with the bars away, so it never changes size and the picture never jumps. The picture is
+     composed for the height that is always in view (frameH), at the top of the canvas; the strip
+     below it shows more of the floor. On a desktop the two heights are the same. */
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100svh;visibility:hidden;pointer-events:none";
+  canvas.parentElement?.appendChild(probe);
+  let frameH = canvas.clientHeight || window.innerHeight;
+  /** slide the picture by (x, y) pixels, and keep it filling a canvas taller than its frame */
+  const setFrame = (x: number, y: number) => {
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    if (x !== 0 || y !== 0 || h - frameH > 1) {
+      camera.setViewOffset(w, frameH, x, y, w, h);
+      offsetOn = true;
+    } else if (offsetOn) {
+      camera.clearViewOffset();
+      offsetOn = false;
+    }
+  };
+  /** a height on screen, as the frame counts it (1 top, -1 bottom), in the canvas's own terms */
+  const frameY = (ny: number) => 1 - (1 - ny) * (frameH / (canvas.clientHeight || frameH));
+  // where across the screen the tour's robot stands: the middle of what the card and the waiting pieces leave free
+  let frameGoal = 0.65, frameMid = 0.65;
+  let tour: Tour = "inmoov", mine = 0, mineShown = false; // `mine`: 0 the InMoov, 1 shrunk to min-E
+  // `bude`: 0 the InMoov on its stand, 1 BUD-E v2 in its place; `budeStep`: where its build stands, null for the finished robot
+  let bude = 0, budeShown = false, budeStep: number | null = null;
+
+  /* ---- min-E, step by step ----
+     The robot's model is one mesh per moving link, so the build is shown link by link: what is
+     already built is solid, what is being worked on is see-through so the parts inside it show,
+     and what comes later is a faint outline. */
+  type BuildMesh = {
+    mesh: THREE.Mesh; region: Region | null; base: THREE.MeshStandardMaterial; shown: boolean;
+    /** where it sits on its link, the way it comes in, and its middle in the room */
+    home: THREE.Vector3; way: THREE.Vector3; at: THREE.Vector3;
+    arriving: boolean; delay: number;
+  };
+  type BuildLook = "done" | "now" | "later";
+  // `stepT`: seconds the current step has been playing; `stepEnd`: when its parts have all arrived
+  let build: number | null = null, buildDirty = false, stepT = 99, stepEnd = 0;
+  let buildMeshes: BuildMesh[] | null = null;
+  const buildMesh = (mesh: THREE.Mesh, region: Region | null, base: THREE.MeshStandardMaterial): BuildMesh => {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    mesh.updateWorldMatrix(true, false);
+    return { mesh, region, base, shown: mesh.visible, home: mesh.position.clone(), way: new THREE.Vector3(), at: mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld), arriving: false, delay: 0 };
+  };
+  // a thin part that runs inside the shells would be lost as glass: while it is worked on it is solid and lit instead
+  const LIT = new Set<Region>(["rods"]);
+  // what a step's test moves before it is fitted: a clearer outline than the rest of what comes later, so the movement can be read
+  const MOVED: Partial<Record<Demo, Region[]>> = { nod: ["head", "skull", "jaw", "face"] };
+  const buildMats = new Map<THREE.Material, Record<BuildLook | "lit" | "hint", THREE.MeshStandardMaterial>>();
+  const lookOf = (base: THREE.MeshStandardMaterial) => {
+    let v = buildMats.get(base);
+    if (!v) {
+      const done = base.clone(), now = base.clone(), later = base.clone(), lit = base.clone(), hint = base.clone();
+      done.transparent = false; done.opacity = 1; done.depthWrite = true;
+      now.transparent = true; now.opacity = 0.36; now.depthWrite = false; now.emissive = new THREE.Color(ACCENT); now.emissiveIntensity = 0.3;
+      later.transparent = true; later.opacity = 0.045; later.depthWrite = false;
+      lit.transparent = false; lit.opacity = 1; lit.depthWrite = true; lit.color.set(ACCENT); lit.emissive = new THREE.Color(ACCENT); lit.emissiveIntensity = 0.7;
+      hint.transparent = true; hint.opacity = 0.17; hint.depthWrite = false; hint.emissive = new THREE.Color(ACCENT); hint.emissiveIntensity = 0.22;
+      buildMats.set(base, (v = { done, now, later, lit, hint }));
+    }
+    return v;
+  };
+  const applyBuild = () => {
+    if (!robot.ready || !robot.mats || !minE) return;
+    buildDirty = false;
+    if (!buildMeshes) {
+      const mats = new Set<THREE.Material>(Object.values(robot.mats));
+      const found: BuildMesh[] = [];
+      robot.model!.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mats.has(mesh.material as THREE.Material)) return;
+        let link: THREE.Object3D | null = mesh;
+        while (link && !link.name.endsWith("_link")) link = link.parent;
+        found.push(buildMesh(mesh, link ? regionOf(link.name) : null, mesh.material as THREE.MeshStandardMaterial));
+      });
+      if (legs) found.push(...legs.parts.map((p) => buildMesh(p.mesh, p.region, p.base)));
+      buildMeshes = found;
+    }
+    const step = build === null ? null : FLAT[build];
+    const look = (r: Region): BuildLook => (REGION_START[r] < 0 || REGION_START[r] > step!.index ? "later" : step!.focus.includes(r) ? "now" : "done");
+    const moved = step?.demo ? MOVED[step.demo] : undefined;
+    const coming: BuildMesh[] = [];
+    for (const b of buildMeshes) {
+      b.mesh.position.copy(b.home);
+      b.mesh.visible = b.shown;
+      b.arriving = false;
+      if (!step || !b.region) { b.mesh.material = b.base; continue; }
+      const as = look(b.region);
+      b.mesh.material = lookOf(b.base)[as === "now" && LIT.has(b.region) ? "lit" : as === "later" && moved?.includes(b.region) ? "hint" : as];
+      if (REGION_START[b.region] !== step.index) continue;
+      // it comes in from the stage's side: that way, in the frame of the link the mesh hangs on
+      const parent = b.mesh.parent!;
+      b.way.set(...step.from).applyQuaternion(parent.getWorldQuaternion(q).invert()).multiplyScalar(0.16 / parent.getWorldScale(v).x);
+      b.arriving = true;
+      coming.push(b);
+    }
+    if (step) {
+      // the sections come in one after another, the one that goes furthest in first
+      const from = v2.set(...step.from);
+      coming.sort((a, b) => a.at.dot(from) - b.at.dot(from));
+      const gap = Math.min(0.14, STAGGER / Math.max(1, coming.length - 1));
+      coming.forEach((b, i) => { b.delay = i * gap; });
+    }
+    minE.assemble(build);
+    loadTray(step);
+    stepEnd = step ? settleSeconds(step) : 0;
+    stepT = opts.reducedMotion || !step ? 99 : 0;
+  };
+
+  /* ---- a step's printed pieces ----
+     The real files, as small models at min-E's size (public/minmoov/parts3d). They wait beside
+     the robot, drawn large enough to tell apart, then fly to the step's spot one by one and
+     shrink to their true size on the way. A piece that is printed now and fitted later stays
+     where it is. The page hangs a name tag under each while it waits, and keeps a ring on
+     every spot. */
+  const trayModels = new Map<string, { geo: THREE.BufferGeometry; r: number } | null>(); // null while it loads
+  const trayMat = new THREE.MeshPhysicalMaterial({ color: pal.cover, roughness: 0.46, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35, bumpMap: layerLines(), bumpScale: 0.16, transparent: true });
+  const noGeo = new THREE.BufferGeometry();
+  const tray = Array.from({ length: TRAY }, () => {
+    const mesh = new THREE.Mesh(noGeo, trayMat.clone());
+    mesh.visible = false;
+    mesh.renderOrder = 8;
+    scene.add(mesh);
+    return { mesh, url: "", r: 0.03, ready: false, landed: false, stays: false, ring: -1, to: new THREE.Vector3(), spin: 0 };
+  });
+  let trayN = 0, trayWait = 0;
+  let spotEls: Record<number, HTMLElement | null> = {}, tagEls: Record<number, HTMLElement | null> = {};
+  const wantModel = (url: string) => {
+    if (trayModels.has(url)) return;
+    trayModels.set(url, null);
+    loader.load(url, (gltf) => {
+      const found: THREE.Mesh[] = [];
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh); });
+      if (!found.length) return;
+      const geo = printed(found[0].geometry);
+      found[0].geometry.dispose();
+      geo.computeBoundingSphere();
+      trayModels.set(url, { geo, r: geo.boundingSphere!.radius || 0.03 });
+    }, undefined, () => { trayModels.delete(url); });
+  };
+  const loadTray = (step: FlatStep | null) => {
+    const pieces = step ? step.tray : [];
+    trayN = pieces.length;
+    trayWait = 0;
+    tray.forEach((s, i) => {
+      const item = pieces[i];
+      s.mesh.visible = false;
+      s.mesh.geometry = noGeo;
+      s.ready = s.landed = false;
+      s.url = item ? item.piece.model : "";
+      if (!item) return;
+      wantModel(item.piece.model);
+      s.stays = !item.to;
+      s.ring = item.ring;
+      if (item.to) s.to.fromArray(item.to);
+    });
+    // have the next step's pieces on hand
+    if (step) FLAT[step.index + 1]?.tray.forEach((item) => wantModel(item.piece.model));
+  };
+  const place = (el: HTMLElement, x: number, y: number) => { el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; };
+  const camUp = new THREE.Vector3(), camFwd = new THREE.Vector3(), anchor = new THREE.Vector3(), tilt = new THREE.Quaternion();
+  /* Runs once the camera is aimed for the frame, so the waiting pieces keep their place on screen. */
+  const updateStepMarks = (real: number, spin: number) => {
+    const step = build !== null && inspectOn && mineShown ? FLAT[build] : null;
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, tall = camera.aspect < 0.9;
+    for (let i = 0; i < SPOTS; i++) {
+      const el = spotEls[i], spot = step?.spots[i];
+      if (!el) continue;
+      if (!spot) { el.classList.add("is-hidden"); continue; }
+      v.fromArray(spot).project(camera);
+      place(el, (v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h);
+      el.classList.toggle("is-hidden", v.z > 1);
+    }
+    if (!step || !trayN) {
+      // BUD-E v2's tags are its own scene's to show and hide: touching them here as well would restart their fade every frame
+      for (let i = 0; i < TRAY; i++) { tray[i].mesh.visible = false; if (tour !== "budev2") tagEls[i]?.classList.add("is-hidden"); }
+      return;
+    }
+    // the timeline holds until the pieces have loaded, for a few seconds at most
+    let waiting = false;
+    for (let i = 0; i < trayN; i++) {
+      const s = tray[i], model = s.ready ? undefined : trayModels.get(s.url);
+      if (model) { s.mesh.geometry = model.geo; s.r = model.r; s.ready = true; }
+      else if (!s.ready) waiting = true;
+    }
+    if (waiting && trayWait < 3 && stepT < 90) trayWait = Math.min(stepT, trayWait + real);
+    const tt = stepT - trayWait;
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(camFwd);
+    camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    // on a wide screen a column down the right edge, on a tall one a row across the top
+    const n = trayN, cols = tall ? (n > 4 ? Math.ceil(n / 2) : n) : n > 4 ? 2 : 1, rows = Math.ceil(n / cols);
+    const R = tall ? Math.min(0.062, 0.34 / cols) : Math.min(0.13, 0.56 / rows); // a piece's radius on screen, as a share of half the height
+    const depth = viewCur.dist * 0.7, Rw = R * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    for (let i = 0; i < TRAY; i++) {
+      const s = tray[i], tag = tagEls[i];
+      if (i >= n || !s.ready) { s.mesh.visible = false; tag?.classList.add("is-hidden"); continue; }
+      const c = tall ? i % cols : Math.floor(i / rows), r = tall ? Math.floor(i / cols) : i % rows;
+      const nx = tall ? ((c + 0.5) / cols - 0.5) * Math.min(1.7, 0.46 * cols) : 0.8 - ((cols - 1 - c) * R * 2.8) / camera.aspect;
+      const ny = tall ? 0.74 - r * 0.2 : 0.02 + ((rows - 1) / 2 - r) * Math.min(R * 2.9, 1.5 / rows);
+      anchor.set(nx, frameY(ny), 0.5).unproject(camera).sub(camera.position);
+      anchor.multiplyScalar(depth / anchor.dot(camFwd)).add(camera.position);
+      const tIn = tt - 0.1 - i * 0.05, go = s.stays ? 0 : Math.min(1, Math.max(0, (tt - PLAY.hold - i * PLAY.gap) / PLAY.fly));
+      if (tIn < 0 || go >= 1) {
+        s.mesh.visible = false;
+        tag?.classList.add("is-hidden");
+        if (go >= 1 && !s.landed) {
+          // the ring it lands on answers
+          s.landed = true;
+          const ring = s.ring >= 0 ? spotEls[s.ring] : null;
+          if (ring && stepT < 90) { ring.classList.remove("is-hit"); void ring.offsetWidth; ring.classList.add("is-hit"); }
+        }
+        continue;
+      }
+      const grow = Math.min(1, tIn / 0.35), pop = 1 - Math.pow(1 - grow, 3) * (1 - 1.6 * grow); // settles with a small overshoot
+      const e = go * go * (3 - 2 * go), mat = s.mesh.material as THREE.MeshPhysicalMaterial;
+      s.mesh.visible = true;
+      s.mesh.position.lerpVectors(anchor, s.to, e).addScaledVector(camUp, Math.sin(Math.PI * e) * 0.1 * anchor.distanceTo(s.to));
+      s.mesh.scale.setScalar(THREE.MathUtils.lerp((Rw / s.r) * pop, 1, e));
+      s.spin += spin * 0.55;
+      s.mesh.quaternion.copy(camera.quaternion).multiply(tilt.setFromEuler(_e.set(0.5, s.spin + i * 1.3, 0, "XYZ")));
+      mat.opacity = go < 0.7 ? 1 : 1 - (go - 0.7) / 0.3;
+      mat.depthWrite = mat.opacity > 0.98;
+      if (tag) {
+        v.copy(anchor).project(camera);
+        place(tag, (v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h + R * frameH * 0.5 + 6);
+        tag.classList.toggle("is-hidden", tall || go > 0.02 || n > 8); // past eight there is no room for names: the card's pictures carry them
+      }
+    }
+  };
+
+  /* ---- a step's test, shown on the robot ----
+     Only joints that carry none of the plan's parts move: the fingers and wrist, the jaw, and
+     the neck before anything is fitted above it. */
+  const FINGERS = ["index", "index1", "index3", "middle", "middle1", "middle3", "ring", "ring3", "ring4", "pinky", "pinky3", "pinky4", "thumb", "thumb3"].map((n) => `r_${n}_joint`);
+  const demoJoints = new Set<string>();
+  const turn = (name: string, angle: number) => {
+    const j = robot.joints[name];
+    if (!j) return;
+    j.node.quaternion.copy(j.rest).multiply(_q.setFromAxisAngle(j.axis, angle));
+    demoJoints.add(name);
+  };
+  const runDemo = () => {
+    const demo = build !== null && mineShown && !opts.reducedMotion ? FLAT[build].demo : undefined;
+    const s = stepT - stepEnd - 0.3;
+    if (!demo || s < 0) {
+      demoJoints.forEach((name) => { const j = robot.joints[name]; j.node.quaternion.copy(j.rest); });
+      demoJoints.clear();
+      return;
+    }
+    const env = Math.min(1, s / 0.6);
+    if (demo === "jaw") turn("jaw_joint", env * 0.2 * (0.5 - 0.5 * Math.cos(s * 2.4)));
+    else if (demo === "nod") turn("head_tilt_joint", env * 0.2 * Math.sin(s * 1.7));
+    else {
+      // the fingers close and open, then the wrist turns each way
+      const c = s % 7.2, curl = c < 3.4 ? 0.5 - 0.5 * Math.cos((c / 3.4) * Math.PI * 2) : 0, roll = c < 3.4 ? 0 : Math.sin(((c - 3.4) / 3.8) * Math.PI * 2);
+      for (const name of FINGERS) turn(name, 0.95 * curl);
+      turn("r_wrist_roll_joint", 0.9 * roll);
+    }
+  };
+  let pins: Record<string, HTMLElement | null> = {};
   const toOrbit = (P: THREE.Vector3, T: THREE.Vector3, out: View) => {
     v.subVectors(P, T);
     out.dist = v.length() || 1;
@@ -794,13 +1140,14 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     out.pitch = Math.asin(Math.min(1, Math.max(-1, v.y / out.dist)));
     out.target.copy(T);
   };
-  const setView = (key: HardwareId | "all") => {
-    const [yaw, pitch, dist, at] = VIEWS[key];
+  const viewsOf = (): Record<string, [number, number, number, [number, number, number], number?]> => (tour === "mine" ? MINE_VIEWS : tour === "budev2" ? BUDE_VIEWS : VIEWS);
+  const aimAt = ([yaw, pitch, dist, at, phone = 1.3]: [number, number, number, [number, number, number], number?]) => {
     viewGoal.yaw = yaw;
     viewGoal.pitch = pitch;
-    viewGoal.dist = dist * (camera.aspect < 0.9 ? 1.3 : 1); // step back on a phone, where the panel covers the lower part
+    viewGoal.dist = dist * (camera.aspect < 0.9 ? phone : 1); // step back on a phone, where the panel covers the lower part
     viewGoal.target.set(at[0], at[1], at[2]);
   };
+  const setView = (key: string) => { const views = viewsOf(); aimAt(views[key] ?? views.all); };
   const aimCamera = (now: number, dt: number, buildProgress: number) => {
     const tall = camera.aspect < 0.9;
     if (tall) {
@@ -834,7 +1181,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     garage.stops.forEach((stop, n) => {
       const index = 5 + n;
       const interactive = index === opts.projects.stage || exhibitForStage.has(index);
-      const stacked = tall || (interactive && canvas.clientWidth <= 860);
+      const stacked = tall; // the same test the stylesheet uses to put the card under the scene
       const [position, target] = stacked ? stop.tall : stop.wide;
       keyP[index].fromArray(position);
       keyT[index].fromArray(target);
@@ -926,21 +1273,20 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     camera.lookAt(camT);
     // the tour's panel covers the left of a wide screen (the bottom of a tall one): slide the picture clear of it
     if (insp > 0.001) {
-      const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-      if (tall) camera.setViewOffset(w, h, 0, h * 0.2 * insp, w, h); else camera.setViewOffset(w, h, -w * 0.15 * insp, 0, w, h);
-      offsetOn = true;
-    } else if (offsetOn) {
-      camera.clearViewOffset();
-      offsetOn = false;
-    }
+      frameMid += (frameGoal - frameMid) * (opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 4));
+      if (tall) setFrame(0, frameH * 0.2 * insp); else setFrame(-(canvas.clientWidth || 1) * (frameMid - 0.5) * insp, 0);
+    } else setFrame(0, 0);
     first = false;
   };
 
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    const small = probe.clientHeight;
+    frameH = small > 0 && h - small > 1 ? small : h;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    camera.aspect = w / frameH;
     camera.updateProjectionMatrix();
+    setFrame(0, 0);
   };
   resize();
   window.addEventListener("resize", resize);
@@ -989,7 +1335,18 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       assembly.group.visible = assembling;
       if (assembling) assembly.update(buildProgress);
     }
-    robot.root.visible = !assembling;
+    // BUD-E v2 takes the InMoov's place in the tour: the InMoov and its stand fade out first, then BUD-E v2 arrives
+    bude += ((inspectOn && tour === "budev2" ? 1 : 0) - bude) * ease(4);
+    if (bude < 0.002 && !(inspectOn && tour === "budev2")) bude = 0;
+    if (inspectOn && tour === "budev2") budE.load();
+    const gone = smoothstep(bude, 0, 0.5);
+    budeShown = inspectOn && bude > 0.88;
+    robot.root.visible = !assembling && gone < 0.999;
+    base.visible = bolts.visible = pole.visible = ring.visible = gone < 0.999;
+    for (const m of [standMat, poleMat, ringMat]) {
+      if (m.transparent !== gone > 0.001) { m.transparent = gone > 0.001; m.needsUpdate = true; }
+      m.opacity = 1 - gone;
+    }
     const robotMotion = inBuild ? smoothstep(buildProgress, ASSEMBLY_COMPLETE, 1) : 1;
 
     // Fade the robot shells as the story moves inside the head and to the gears.
@@ -1005,19 +1362,60 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       }
       // body: glassy covers over a solid frame; head: solid until you go inside it.
       // In the tour everything, frame included, thins to a ghost so the hardware reads through it.
-      cover.opacity = (1 - 0.72 * xray) * (1 - 0.7 * dive) * (1 - 0.87 * insp);
-      frameMat.opacity = (1 - 0.8 * dive) * (1 - 0.74 * insp);
-      kinect.opacity = (1 - 0.6 * xray) * (1 - 0.8 * dive) * (1 - 0.82 * insp);
-      if (headCover) headCover.opacity = (1 - 0.94 * dive) * (1 - 0.85 * insp);
-      if (headFrame) headFrame.opacity = (1 - 0.92 * dive) * (1 - 0.72 * insp);
+      cover.opacity = (1 - 0.72 * xray) * (1 - 0.7 * dive) * (1 - 0.87 * insp) * (1 - gone);
+      frameMat.opacity = (1 - 0.8 * dive) * (1 - 0.74 * insp) * (1 - gone);
+      kinect.opacity = (1 - 0.6 * xray) * (1 - 0.8 * dive) * (1 - 0.82 * insp) * (1 - gone);
+      if (headCover) headCover.opacity = (1 - 0.94 * dive) * (1 - 0.85 * insp) * (1 - gone);
+      if (headFrame) headFrame.opacity = (1 - 0.92 * dive) * (1 - 0.72 * insp) * (1 - gone);
+      if (legs) {
+        // the legs are min-E's alone: they wear the body's look and fade in as it reaches its size
+        const k = smoothstep(mine, 0.05, 0.6);
+        legs.cover.opacity = cover.opacity * k;
+        legs.frame.opacity = frameMat.opacity * k;
+        legs.cover.depthWrite = legs.frame.depthWrite = false;
+      }
     }
     // in the tour the visor and its LED eyes step aside for the cameras behind them
     visorMat.opacity = (1 - dive) * (1 - 0.88 * insp);
     ledMat.opacity = (1 - dive) * (1 - insp);
+    // min-E: the same robot shrunk to 64% about its waist, on a thinner pole, with its own parts.
+    // One robot's hardware leaves before the body changes size and the other's arrives after.
+    mine += ((inspectOn && tour === "mine" ? 1 : 0) - mine) * ease(4);
+    if (mine < 0.002 && !(inspectOn && tour === "mine")) mine = 0;
+    if (robot.ready) {
+      const body = bodyPose(mine);
+      robot.root.scale.setScalar(body.scale);
+      robot.root.position.y = body.y;
+      const top = THREE.MathUtils.lerp(1.13, MINE_WAIST - 0.01, mine);
+      pole.scale.set(1 - 0.5 * mine, (top - 0.07) / 1.06, 1 - 0.5 * mine);
+      pole.position.y = (top + 0.07) / 2;
+      // on the centre line a 25 mm pole would cut into the tops of min-E's thighs: it stands just in front of where they meet
+      pole.position.z = 0.006 * mine;
+    }
     if (hardware) {
-      const on = inspectOn ? tourT > (opts.reducedMotion ? 0 : 0.6) : insp > 0.3;
+      const on = (inspectOn ? tourT > (opts.reducedMotion ? 0 : 0.6) : insp > 0.3) && mine < 0.12 && bude < 0.02;
       if (on !== hwShown) { hwShown = on; hardware.groups.forEach((g) => { g.visible = on; }); }
-      if (on) hardware.glow(focus, insp * (0.2 + 0.07 * Math.sin(t * 1.5)));
+      if (on) hardware.glow(focus as HardwareId | null, insp * (0.2 + 0.07 * Math.sin(t * 1.5)));
+    }
+    if (minE) {
+      const on = inspectOn && mine > 0.88;
+      if (on !== mineShown) { mineShown = on; minE.group.visible = on; }
+      if (inspectOn && tour === "mine") loadLegs();
+      if (legs) legs.group.visible = mine > 0.02;
+      if (buildDirty) applyBuild();
+      if (on) minE.glow(build === null ? (focus as GroupId | null) : null, insp * (0.2 + 0.07 * Math.sin(t * 1.5)));
+      if (build !== null && buildMeshes) {
+        // the step plays out once the body has reached min-E's size: its sections slide in one
+        // after another, then its electronics
+        if (on && stepT < 90) stepT += real;
+        const part = (from: number, over: number) => Math.pow(1 - Math.min(1, Math.max(0, (stepT - from) / over)), 3); // how far it still has to go, 1 to 0
+        for (const b of buildMeshes) {
+          if (!b.arriving) continue;
+          b.mesh.visible = b.shown && stepT >= PLAY.region + b.delay;
+          b.mesh.position.copy(b.home).addScaledVector(b.way, part(PLAY.region + b.delay, PLAY.slide));
+        }
+        minE.arrive(_v.set(...FLAT[build].from).multiplyScalar(0.1 * part(PLAY.kit, PLAY.kitSlide)), 0.22 + 0.07 * Math.sin(t * 1.5), stepT >= PLAY.kit);
+      }
     }
     visor.visible = dive < 0.98;
     const blink = (t % 4.3) < 0.13 ? 0.12 : 1;
@@ -1050,6 +1448,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     }
     driveHuman(human, humanFig.cur, pointerEase.x * look, pointerEase.y * look);
     driveRobot(robot, robotFig.cur, pointerEase.x * look, pointerEase.y * look, robotMotion);
+    if (robot.ready) runDemo();
 
     // gears: each pinion turns against its joint, at the gear ratio
     for (const g of gears) {
@@ -1166,6 +1565,8 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       camera.updateMatrixWorld();
       opts.exhibits.overlay.current?.style.setProperty("opacity", String(smoothstep(flightProgress, 0.8, 0.98)));
     } else aimCamera(now, real, buildProgress);
+    updateStepMarks(real, dt);
+    budE.update({ real, time: t, show: smoothstep(bude, 0.5, 1), camera, dist: viewCur.dist, width: canvas.clientWidth || 1, height: canvas.clientHeight || 1, frame: frameH / (canvas.clientHeight || frameH), tags: tagEls });
     hush.visible = dive > 0.01;
     if (hush.visible) {
       (hush.material as THREE.MeshBasicMaterial).opacity = 0.93 * dive;
@@ -1208,14 +1609,16 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     }
 
     // the tour's numbered pins ride on their parts; one on the far side of the robot hides
-    if (hardware && (insp > 0.01 || hwShown)) {
+    const anchors: Record<string, { o: THREE.Object3D; normal?: THREE.Vector3 }> | undefined = tour === "mine" ? minE?.anchors : tour === "budev2" ? budE.anchors : hardware?.anchors;
+    if (anchors && (insp > 0.01 || hwShown || mineShown || budeShown)) {
       const w = canvas.clientWidth, h = canvas.clientHeight;
-      for (const id of HARDWARE) {
+      for (const id in pins) {
         const el = pins[id];
         if (!el) continue;
-        const a = hardware.anchors[id];
+        const a = anchors[id];
+        if (!a) { el.classList.add("is-hidden"); continue; }
         a.o.getWorldPosition(v);
-        let seen = inspectOn && insp > 0.6;
+        let seen = inspectOn && insp > 0.6 && build === null && budeStep === null && (tour === "mine" ? mineShown : tour === "budev2" ? budeShown : mine < 0.12 && bude < 0.02);
         if (seen && a.normal) seen = v2.copy(a.normal).applyQuaternion(a.o.getWorldQuaternion(q)).dot(_v.subVectors(camera.position, v).normalize()) > 0.1;
         v.project(camera);
         el.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px, 0)`;
@@ -1299,10 +1702,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       garage.showPageScreen(page);
       const nearScreen = Math.abs(stage - opts.exhibits.stages[page]) < 0.25 && !duckView;
       exhibitFlight = { ...captureCamera(nearScreen ? 1180 : 1640), page, onComplete };
-      if (offsetOn) {
-        camera.clearViewOffset();
-        offsetOn = false;
-      }
+      setFrame(0, 0);
       return true;
     },
     setPrompt: (i) => {
@@ -1318,19 +1718,63 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       if (on === inspectOn) return;
       inspectOn = on;
       focus = null;
+      minE?.focus(null);
+      if (!on && build !== null) { build = null; buildDirty = true; }
+      if (!on) { budeStep = null; budE.setStep(null); budE.setTopic(null); }
       if (on) {
         if (camMode === "story") toOrbit(camP, camT, viewCur); // start the orbit from wherever the camera is
         setView("all");
         camMode = "inspect";
       } else camMode = "return";
     },
-    inspectPart: (id) => { focus = id; setView(id ?? "all"); },
+    setTour: (which) => {
+      if (which === tour) return;
+      tour = which;
+      focus = null;
+      minE?.focus(null);
+      if (build !== null) { build = null; buildDirty = true; }
+      budeStep = null;
+      budE.setStep(null);
+      budE.setTopic(null);
+      if (inspectOn) setView("all");
+    },
+    inspectPart: (id) => {
+      // a part that belongs to the other robot (picked as the tour was changing) is ignored
+      focus = id !== null && id in viewsOf() ? id : null;
+      if (tour === "mine") minE?.focus(focus as GroupId | null);
+      if (tour === "budev2") budE.setTopic(focus);
+      setView(focus ?? "all");
+    },
+    inspectStep: (index) => {
+      if (tour === "budev2") {
+        const to = index !== null && BUDE_FLAT[index] ? index : null;
+        if (to === budeStep) return;
+        const left = budeStep !== null && to === null;
+        budeStep = to;
+        focus = null;
+        budE.setTopic(null);
+        budE.setStep(to);
+        if (to !== null) aimAt(BUDE_FLAT[to].view); else if (left) setView("all");
+        return;
+      }
+      const next = index !== null && tour === "mine" && FLAT[index] ? index : null;
+      if (next === build) return;
+      const leaving = build !== null && next === null;
+      build = next;
+      buildDirty = true;
+      focus = null;
+      minE?.focus(null);
+      if (next !== null) aimAt(FLAT[next].view); else if (leaving) setView("all");
+    },
+    inspectReplay: () => { if (tour === "budev2") { if (budeStep !== null) budE.setStep(budeStep); } else if (build !== null) buildDirty = true; },
+    setStepMarks: (spots, tags) => { spotEls = spots; tagEls = tags; },
     inspectOrbit: (dYaw, dPitch) => {
       viewGoal.yaw += dYaw;
       viewGoal.pitch = Math.min(1.1, Math.max(-0.3, viewGoal.pitch + dPitch));
     },
-    inspectZoom: (factor) => { viewGoal.dist = Math.min(4.4, Math.max(0.4, viewGoal.dist * factor)); },
+    inspectZoom: (factor) => { viewGoal.dist = Math.min(4.4, Math.max(tour === "budev2" ? 0.25 : 0.4, viewGoal.dist * factor)); },
     setPins: (p) => { pins = p; },
+    setInspectFrame: (left, right) => { frameGoal = Math.min(0.65, Math.max(0.5, (left + 1 - right) / 2)); },
     dispose: () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
@@ -1350,11 +1794,14 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
         });
         material.dispose();
       });
+      trayModels.forEach((model) => { if (model) geometries.add(model.geo); });
+      buildMats.forEach((looks) => Object.values(looks).forEach((material) => material.dispose()));
       geometries.forEach((geometry) => geometry.dispose());
       textures.forEach((texture) => texture.dispose());
       scene.environment?.dispose();
       pmrem.dispose();
       renderer.dispose();
+      probe.remove();
     },
   };
 }
