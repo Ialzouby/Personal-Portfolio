@@ -10,8 +10,9 @@ import { deployedAppPreview } from "../../../public/data/ResearchDeployedData";
 import RobotInspector from "./RobotInspector";
 import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, GARAGE_STOP_ORDER, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage, type GarageStopId } from "./content";
 import { PROJECT_COLLECTIONS } from "./projects";
-import { EXHIBIT_ITEMS, EXHIBIT_LAYOUTS, type BrowseSection } from "./exhibitItems";
+import { EXHIBIT_ITEMS, type BrowseSection } from "./exhibitItems";
 import { TOOL } from "./tool";
+import { lockSections } from "./sectionLock";
 import "./lab.css";
 
 /* The cards and controls over the scene are set in IBM Plex Sans, with Plex Mono for file names
@@ -49,15 +50,15 @@ const STEPS = [
   },
 ];
 const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: ExhibitPage }> = {
-  Work: { title: "Projects", body: "Hover a build or tap its tag." },
+  Work: { title: "Projects", body: "Pick a build on the shelf for its details." },
   Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor. Its home page is on the screen." },
-  Research: { title: "Research", body: "Hover or tap a paper for its summary.", exhibit: "research" },
-  Speaking: { title: "Speaking", body: "Hover or tap an event for its photo and details.", exhibit: "speaking" },
+  Research: { title: "Research", body: "Pick a paper for its summary.", exhibit: "research" },
+  Speaking: { title: "Speaking", body: "Pick an event for its photo and details.", exhibit: "speaking" },
   Talks: { title: "Presentations", body: "", exhibit: "presentations" },
   Affiliations: { title: "Affiliations", body: "" },
   Hackathons: { title: "Hackathons", body: "A badge on the rail for every result. Six so far." },
   Photos: { title: "Photos", body: "From hackathon stages, workbenches and talks." },
-  End: { title: "That is the garage.", body: "The rest is on the other pages." },
+  End: { title: "That is the garage.", body: "Papers, talks and awards are in the Research Portfolio." },
 };
 const STOPS = GARAGE_STOP_ORDER.map((key) => ({ key, ...STOP_COPY[key] }));
 const CARDS = [...STEPS, ...STOPS];
@@ -80,47 +81,46 @@ const EXHIBIT_STAGES = Object.fromEntries(
 ) as Record<ExhibitPage, number>;
 const ANCHOR_STAGES = new Map<string, number>([
   ["#projects", PROJECT_STAGE],
-  ...EXHIBIT_PAGE_IDS.map((page) => [`#${page}`, EXHIBIT_STAGES[page]] as const),
+  ...EXHIBIT_PAGE_IDS.flatMap((page) => EXHIBIT_STAGES[page] ? [[`#${page}`, EXHIBIT_STAGES[page]] as const] : []),
 ]);
-const GARAGE_SECTIONS = { "/research": "#research", "/speaking": "#speaking" };
+const STAGE_ANCHORS = new Map([...ANCHOR_STAGES].map(([hash, stage]) => [stage, hash] as const));
+/* The whole page as one rail along the bottom: the robot's story as one long segment, then a
+   segment for each stop along the wall. It shows how far through the garage the visitor is and
+   names the part in view, and each segment goes to its stop. */
+const WAY = [
+  { label: "The robot", first: 1, cards: STEPS.length },
+  ...STOPS.map((stop, i) => ({ label: stop.key === "End" ? "Contact and CV" : stop.title, first: STEPS.length + i + 1, cards: 1 })),
+];
 const BROWSE_SECTIONS = ["research", "speaking"] as const;
 const INITIAL_BROWSE = { research: { layout: 0, item: -1 }, speaking: { layout: 0, item: -1 } };
 const two = (n: number) => String(n).padStart(2, "0");
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-/* The header of each card: its number, and a tick for every card so far. */
+/* The header of each card of the robot's story: its number, and a tick for every part so far.
+   The stops along the wall carry no count; the rail under the header says where they are. */
 function StoryMark({ step }: { step: number }) {
   return (
     <p className="rl-mark">
       <span className="rl-mark-n" aria-hidden="true">{two(step)}</span>
-      <span className="rl-mark-label">Build log<span className="rl-visually-hidden">, part {step} of {CARDS.length}</span></span>
+      <span className="rl-mark-label">Build log<span className="rl-visually-hidden">, part {step} of {STEPS.length}</span></span>
       <span className="rl-mark-ticks" aria-hidden="true">
-        {CARDS.map((c, n) => <span key={c.key} className={n < step ? "is-done" : ""} />)}
+        {STEPS.map((c, n) => <span key={c.key} className={n < step ? "is-done" : ""} />)}
       </span>
     </p>
   );
 }
 
-function BrowseExhibitPanel({ section, layout, selected, webgl, chooseLayout, chooseItem }: {
+function BrowseExhibitPanel({ section, selected, chooseItem }: {
   section: BrowseSection;
-  layout: number;
   selected: number;
-  webgl: boolean;
-  chooseLayout: (section: BrowseSection, index: number) => void;
   chooseItem: (section: BrowseSection, index: number) => void;
 }) {
   const item = EXHIBIT_ITEMS[section][selected];
   const title = EXHIBIT_PAGES[section].title;
   return (
     <>
+      {/* each exhibit keeps its first arrangement (EXHIBIT_LAYOUTS); the card offers the one choice that changes what is read */}
       <div className="rl-browse-controls">
-        {webgl && (
-          <div className="rl-motion-picker">
-            <select aria-label={`${title} layout`} value={layout} onChange={(event) => chooseLayout(section, Number(event.target.value))}>
-              {EXHIBIT_LAYOUTS[section].map((name, index) => <option key={name} value={index}>{name}</option>)}
-            </select>
-          </div>
-        )}
         <div className="rl-motion-picker">
           <select aria-label={`${title} item`} value={selected} onChange={(event) => chooseItem(section, Number(event.target.value))}>
             <option value={-1}>{section === "research" ? "Choose a paper" : "Choose an event"}</option>
@@ -145,6 +145,7 @@ export default function LabExperience() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<LabScene | null>(null);
   const jumpToSection = useRef<((hash: string) => boolean) | null>(null);
+  const jumpToStage = useRef<((stage: number) => boolean) | null>(null);
   const [movingSection, setMovingSection] = useState(false);
   const stageEls = useRef<(HTMLElement | null)[]>([]);
   const panelEls = useRef<(HTMLElement | null)[]>([]);
@@ -182,6 +183,9 @@ export default function LabExperience() {
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pathname = window.location.pathname;
     const hash = window.location.hash;
+    // research, speaking and presentations left the garage for the Research Portfolio: old links go there
+    const moved = EXHIBIT_PAGE_IDS.find((page) => hash === `#${page}` && !ANCHOR_STAGES.has(hash));
+    if (moved) window.location.replace(moved === "research" ? "/research-portfolio/research" : "/research-portfolio/teaching");
     const anchorStage = ANCHOR_STAGES.get(hash);
     const anchor = anchorStage === undefined ? null : stageEls.current[anchorStage];
     let landingFrame = 0;
@@ -283,15 +287,39 @@ export default function LabExperience() {
       });
       setActive(Math.round(stage));
     };
-    const goToSection = (fragment: string, remember = true) => {
-      const destination = fragment === "" ? 0 : ANCHOR_STAGES.get(fragment);
-      if (destination === undefined) return false;
+    // each section is a stop: it takes a deliberate push to move on, and the page glides there (sectionLock.ts)
+    const root = canvas.parentElement!;
+    const way = () => root.querySelector<HTMLElement>(".rl-way");
+    let arrivedTimer = 0;
+    const lock = lockSections({
+      stages: () => stageEls.current.slice(0, CARDS.length + 2),
+      free: (stage) => stage === 1, // the assembly plays out as you scroll through the first step
+      paused: () => root.matches(".rl--flat, .rl--inspect, .rl--duck, .rl--opening-exhibit"),
+      reducedMotion,
+      push: (amount, dir) => {
+        root.style.setProperty("--rl-push", amount.toFixed(3));
+        root.style.setProperty("--rl-push-y", `${(-dir * amount * 14).toFixed(1)}px`);
+        root.dataset.push = dir > 0 ? "down" : dir < 0 ? "up" : "";
+      },
+      arrived: () => {
+        const el = way();
+        if (!el) return;
+        el.classList.remove("is-arrived");
+        void el.offsetWidth; // restart the animation
+        el.classList.add("is-arrived");
+        window.clearTimeout(arrivedTimer);
+        arrivedTimer = window.setTimeout(() => el.classList.remove("is-arrived"), 900);
+      },
+    });
+    // a stage with an address of its own (#projects, #research…) is remembered in the history; the others are only travelled to
+    const goToStage = (destination: number, fragment?: string, remember = true) => {
       const step = stageEls.current[destination];
       if (!step) return false;
+      lock.stop();
 
       leaveLandingAnchor();
       cancelAnimationFrame(landingFrame);
-      if (remember && location.hash !== fragment) {
+      if (fragment !== undefined && remember && location.hash !== fragment) {
         window.history.pushState(null, "", fragment || location.pathname + location.search);
       }
       const moving = sceneRef.current?.travelToStage(destination, () => setMovingSection(false));
@@ -301,7 +329,12 @@ export default function LabExperience() {
       onScroll();
       return true;
     };
+    const goToSection = (fragment: string, remember = true) => {
+      const destination = fragment === "" ? 0 : ANCHOR_STAGES.get(fragment);
+      return destination === undefined ? false : goToStage(destination, fragment, remember);
+    };
     jumpToSection.current = goToSection;
+    jumpToStage.current = (stage) => goToStage(stage, STAGE_ANCHORS.get(stage));
     let historyFrame = 0;
     const onHistory = () => {
       cancelAnimationFrame(historyFrame);
@@ -343,11 +376,14 @@ export default function LabExperience() {
       cancelAnimationFrame(historyFrame);
       window.removeEventListener("popstate", onHistory);
       jumpToSection.current = null;
+      jumpToStage.current = null;
       window.removeEventListener("load", settleLandingAnchor);
       window.removeEventListener("wheel", leaveLandingAnchor);
       window.removeEventListener("pointerdown", leaveLandingAnchor);
       window.removeEventListener("keydown", leaveLandingAnchor);
       document.body.classList.remove("rl-body");
+      lock.dispose();
+      window.clearTimeout(arrivedTimer);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("pointermove", onPointer);
@@ -403,12 +439,6 @@ export default function LabExperience() {
     sceneRef.current?.setProjects(PROJECT_COLLECTIONS[index].items);
   };
 
-  const chooseExhibitLayout = (section: BrowseSection, layout: number) => {
-    browseRef.current = { ...browseRef.current, [section]: { ...browseRef.current[section], layout } };
-    setBrowse(browseRef.current);
-    sceneRef.current?.setBrowseLayout(section, layout);
-  };
-
   const chooseExhibitItem = (section: BrowseSection, item: number) => {
     if (browseRef.current[section].item === item) return;
     browseRef.current = { ...browseRef.current, [section]: { ...browseRef.current[section], item } };
@@ -442,13 +472,33 @@ export default function LabExperience() {
         </div>
       )}
 
-      {/* the site's own pill header, with its tabs */}
-      <Header
-        projectsHref="#projects"
-        sectionLinks={GARAGE_SECTIONS}
-        interceptNavigation={interceptNavigation}
-        viewLink={{ href: "/about", label: "Traditional view" }}
-      />
+      {/* the site's pill header, here with only the two views and Contact */}
+      <Header views="garage" interceptNavigation={interceptNavigation} />
+
+      <nav className={`rl-way ${active >= 1 ? "is-on" : ""}`} aria-label="Stops in the garage">
+        <span className="rl-way-now" aria-hidden="true">{(WAY.find((w) => active >= w.first && active < w.first + w.cards) ?? WAY[WAY.length - 1]).label}</span>
+        <span className="rl-way-segs">
+        {WAY.map((w) => {
+          const done = active >= w.first + w.cards, now = !done && active >= w.first;
+          return (
+            <button
+              key={w.label}
+              type="button"
+              className={`rl-way-seg ${done ? "is-done" : now ? "is-now" : ""}`}
+              style={{ flexGrow: w.cards }}
+              data-label={w.label}
+              aria-label={w.label}
+              aria-current={now ? "step" : undefined}
+              tabIndex={active >= 1 && !inspect ? 0 : -1}
+              onClick={() => jumpToStage.current?.(w.first)}
+            >
+              {now && <span style={{ width: `${((active - w.first + 1) / w.cards) * 100}%` }} />}
+            </button>
+          );
+        })}
+        </span>
+        <span className="rl-way-push" aria-hidden="true" />
+      </nav>
 
       {openingPage && (
         <>
@@ -468,7 +518,7 @@ export default function LabExperience() {
           <div className="rl-hero-inner" ref={heroInner}>
             <p className="rl-hero-who">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="rl-face" src="/headshot.png" alt="" width={44} height={44} />
+              <img className="rl-face" src="/images/headshot-132.webp" alt="" width={44} height={44} />
               <span>
                 <b>Issam Alzouby</b>
                 PhD student, UNC Charlotte
@@ -582,7 +632,6 @@ export default function LabExperience() {
           ))}
           {STOPS.map((g, i) => (
             <article key={g.key} className={`rl-panel ${g.key === "Work" || g.exhibit ? "rl-panel--exhibit" : ""}`} ref={(el) => { panelEls.current[STEPS.length + i] = el; }}>
-              {g.key !== "Work" && !g.exhibit && <StoryMark step={STEPS.length + i + 1} />}
               <h2 className="rl-h2">{g.title}</h2>
               {g.body && <p className="rl-body-copy">{g.body}</p>}
               {g.key === "Hackathons" && (
@@ -631,7 +680,7 @@ export default function LabExperience() {
                       </div>
                     )}
                   </div>
-                  <Link href="/portfolio" className="rl-project-all" prefetch={false}>All projects</Link>
+                  <a href="/research-portfolio/projects" className="rl-project-all">All projects</a>
                 </>
               )}
               {g.key === "Affiliations" && (
@@ -640,14 +689,7 @@ export default function LabExperience() {
                 </ul>
               )}
               {g.exhibit && g.exhibit !== "presentations" && (
-                <BrowseExhibitPanel
-                  section={g.exhibit}
-                  layout={browse[g.exhibit].layout}
-                  selected={browse[g.exhibit].item}
-                  webgl={webgl}
-                  chooseLayout={chooseExhibitLayout}
-                  chooseItem={chooseExhibitItem}
-                />
+                <BrowseExhibitPanel section={g.exhibit} selected={browse[g.exhibit].item} chooseItem={chooseExhibitItem} />
               )}
               {g.exhibit && (
                 <Link href={`/${g.exhibit}`} className="rl-link rl-exhibit-link" onNavigate={(event) => onExhibitNavigate(`/${g.exhibit}`, event)}>
@@ -656,7 +698,10 @@ export default function LabExperience() {
               )}
               {g.key === "End" && (
                 <ul className="rl-stop-links">
-                  {[["Projects", "#projects"], ["Research", "#research"], ["Speaking", "#speaking"], ["Presentations", "/presentations"], ["Contact", "/contact"]].map(([label, href]) => (
+                  <li><a href="/research-portfolio" className="rl-link">Research Portfolio</a></li>
+                  <li><a href="/research-portfolio/research" className="rl-link">Papers</a></li>
+                  <li><a href="/research-portfolio/teaching" className="rl-link">Talks</a></li>
+                  {[["Projects", "#projects"], ["Contact", "/contact"]].map(([label, href]) => (
                     <li key={href}>
                       <Link href={href} className="rl-link" onNavigate={(event) => onExhibitNavigate(href, event)}>{label}</Link>
                     </li>
@@ -681,16 +726,9 @@ export default function LabExperience() {
 
       {webgl && (
         <div className={`rl-tools ${robotInView ? "is-on" : ""}`} role="group" aria-label="Robot controls">
-          {/* on a narrow screen the chips carry the robots' names alone, and this word says what they open */}
-          <span className="rl-tools-lead" aria-hidden="true">Look inside</span>
-          <button type="button" ref={inspectBtn} className="rl-chip" onClick={() => { setInspectTour("inmoov"); setInspectBuild(false); setInspect(true); }}>
-            <Label full="See inside the robot" short="InMoov" />
-          </button>
-          <button type="button" className="rl-chip" onClick={() => { setInspectTour("mine"); setInspectBuild(false); setInspect(true); }}>
-            <Label full="See the min-E plan" short="min-E" />
-          </button>
-          <button type="button" className="rl-chip" onClick={() => { setInspectTour("budev2"); setInspectBuild(0); setInspect(true); }}>
-            <Label full="See the BUD-E v2 build" short="BUD-E v2" />
+          {/* one way in: the three robots are named inside, where each says what it is. It reopens on the robot last looked at */}
+          <button type="button" ref={inspectBtn} className="rl-chip" onClick={() => setInspect(true)}>
+            Look inside the robots
           </button>
           <span className="rl-tools-hint">Drag to rotate</span>
         </div>

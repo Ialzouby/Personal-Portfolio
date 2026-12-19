@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { BASIS, COUNTS, DEMO, FLAT, HAND_THIGH, HARDWARE, HARDWARE_TOTAL, ORDER_NOTES, PARTS, RS05_TURN, STAGES, STAGE_START, type Basis, type Part } from "@/components/Lab/budEv2";
+import GuideToc from "../MinMoov/GuideToc";
+import Rows from "../MinMoov/Rows";
 import "../MinMoov/minmoov.css";
 import "./budev2.css";
 
@@ -53,15 +55,8 @@ export default function BudEv2Guide() {
           <div><dt>Inserts, screws and pins</dt><dd>{COUNTS.fasteners}</dd></div>
         </dl>
         <Link className="mm-button" href={BUILD_3D}>Walk the build in 3D <span aria-hidden="true">→</span></Link>
-        <nav className="mm-toc" aria-label="On this page">
-          <a href="#printing">Print list</a>
-          <a href="#buy">Buy</a>
-          <a href="#hardware">Hardware</a>
-          <a href="#order">Assembly</a>
-          <a href="#ranges">Joint ranges</a>
-          <a href="#open">Not settled</a>
-        </nav>
       </header>
+      <GuideToc items={[["printing", "Print list"], ["buy", "Buy"], ["hardware", "Hardware"], ["order", "Assembly"], ["ranges", "Joint ranges"], ["open", "Not settled"]]} />
 
       <section id="printing" className="mm-section">
         <h2>What to print</h2>
@@ -69,6 +64,7 @@ export default function BudEv2Guide() {
           {COUNTS.printed} parts. Every file is already turned flat side down and fits a 240 mm bed. The right arm&rsquo;s and the right
           leg&rsquo;s files are mirror images of the left&rsquo;s. The kit estimates 5 to 6 kg of filament; that is not a slicer figure.
         </p>
+        <Rows count={of("print").length} of="parts">
         <table className="mm-table">
           <thead><tr><th scope="col">Part</th><th scope="col">File</th><th scope="col" className="is-num">Qty</th><th scope="col">Colour</th><th scope="col">Size on the bed</th><th scope="col">Supports</th></tr></thead>
           <tbody>
@@ -84,6 +80,7 @@ export default function BudEv2Guide() {
             ))}
           </tbody>
         </table>
+        </Rows>
         <h3>Fit-check prints</h3>
         <p>
           The dummies have the actuators&rsquo; real sizes and hole patterns, so the whole robot can be built before any actuator is bought.

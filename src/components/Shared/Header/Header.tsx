@@ -16,14 +16,27 @@ import { sidebarsData } from "../../../../public/data/Sidebar";
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/Shared/ContactModal";
 
-const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigation, viewLink }: {
+/* The site's two views: the 3D garage of builds, and the plain pages of research, talks and awards. */
+const VIEWS = [
+  { id: "garage", href: "/", full: "Garage Lab", short: "Garage Lab" },
+  { id: "portfolio", href: "/research-portfolio", full: "Research Portfolio", short: "Research" }, // the static site in public/research-portfolio
+] as const;
+
+const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigation, viewLink, activeHref, views }: {
   homeHref?: string;
   projectsHref?: string;
   sectionLinks?: Record<string, string>;
   interceptNavigation?: (href: string) => boolean;
   viewLink?: { href: string; label: string };
+  /** which tab to mark, where a page is one scroll through several of them; the address decides otherwise */
+  activeHref?: string;
+  /** the view this page belongs to; the header then offers the switch between the two. The garage
+      shows only the switch and Contact: its own rail along the bottom moves through it. */
+  views?: (typeof VIEWS)[number]["id"];
 }) => {
-  const path = usePathname();
+  const garage = views === "garage";
+  const pathname = usePathname();
+  const path = activeHref ?? pathname;
   const onNavigate = (href: string, event: { preventDefault: () => void }) => {
     if (interceptNavigation?.(href)) event.preventDefault();
   };
@@ -76,9 +89,9 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
   return (
     <>
       <header
-        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !sectionLinks ? "is-hidden" : ""}`}
+        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !sectionLinks && !garage ? "is-hidden" : ""}`}
       >
-        <div className={`header-pill${viewLink ? " has-view-link" : ""}`}>
+        <div className={`header-pill${viewLink || views ? " has-view-link" : ""}${views ? " has-views" : ""}${garage ? " is-garage" : ""}`}>
           <div className="d-flex align-items-center justify-content-between gap-3">
             {/* Logo/Profile Section */}
             <Link
@@ -104,7 +117,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
             </Link>
 
             {/* Desktop Navigation */}
-            <nav className="d-none d-lg-flex align-items-center gap-1">
+            {!garage && <nav className="d-none d-lg-flex align-items-center gap-1">
               {navigation.map(({ id, name, url }) => (
                 <Link
                   key={id}
@@ -117,17 +130,46 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                   <span className="nav-underline"></span>
                 </Link>
               ))}
-            </nav>
+            </nav>}
 
             <div className="d-flex align-items-center gap-2">
-              {viewLink && (
+              {views && (
+                <div className="header-views" role="group" aria-label="View">
+                  {VIEWS.map(({ id, href, full, short }) => id === "portfolio" ? (
+                    // the Research Portfolio is a static site outside the app: an ordinary link, not a client navigation
+                    <a
+                      key={id}
+                      href={href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`header-view${views === id ? " is-on" : ""}`}
+                      aria-current={views === id ? "true" : undefined}
+                    >
+                      <span className="header-view-full">{full}</span>
+                      <span className="header-view-short">{short}</span>
+                    </a>
+                  ) : (
+                    <Link
+                      key={id}
+                      href={href}
+                      onNavigate={interceptNavigation ? (event) => onNavigate(href, event) : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`header-view${views === id ? " is-on" : ""}`}
+                      aria-current={views === id ? "true" : undefined}
+                    >
+                      <span className="header-view-full">{full}</span>
+                      <span className="header-view-short">{short}</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {viewLink && !views && (
                 <Link className="header-view-link" href={viewLink.href} onClick={() => setMobileMenuOpen(false)}>
                   {viewLink.label}
                 </Link>
               )}
               {/* Right Section - Desktop */}
               <div className="d-none d-lg-flex align-items-center gap-2">
-                <div className="social-icons-group">
+                {!garage && <div className="social-icons-group">
                   <Link
                     href="https://www.linkedin.com/in/alzouby/"
                     className="social-icon-header"
@@ -153,7 +195,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                   >
                     <PiGraduationCap size={18} />
                   </Link>
-                </div>
+                </div>}
                 {/* <div className="theme-divider"></div> */}
                 {/* <ThemeButton /> */}
                 <button
@@ -165,8 +207,13 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                 </button>
               </div>
 
-              {/* Mobile Menu Toggle */}
-              <div className="d-flex d-lg-none align-items-center gap-3">
+              {/* Mobile Menu Toggle; the garage has no menu, only Contact */}
+              {garage && (
+                <button onClick={() => setIsContactOpen(true)} className="header-contact-icon d-lg-none" aria-label="Contact">
+                  <PiPaperPlaneTilt size={20} />
+                </button>
+              )}
+              {!garage && <div className="d-flex d-lg-none align-items-center gap-3">
                 {/* <ThemeButton /> */}
                 <button
                   className="mobile-menu-toggle"
@@ -175,7 +222,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                 >
                   {mobileMenuOpen ? <PiX size={24} /> : <PiList size={24} />}
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </div>

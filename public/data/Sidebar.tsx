@@ -26,7 +26,7 @@ export const sidebarsData = [
   },
   {
     id: 2,
-    name: "Portfolio",
+    name: "Projects",
     url: "/portfolio",
     icon: <PiCodeBlock />,
     numbers: 10,

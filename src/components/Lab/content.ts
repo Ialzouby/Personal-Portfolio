@@ -73,10 +73,15 @@ export const ORGS = [
    (the originals in /public/images/gallery run to tens of megabytes each). */
 export const ROOM_PHOTOS = ["g1", "g13", "project8", "g19", "g14", "g17", "p13", "g18"];
 
-export const GARAGE_STOP_ORDER = [
+/* Every display along the wall that the camera can frame. */
+export const GARAGE_STOPS = [
   "Work", "Tool", "Research", "Speaking", "Talks", "Affiliations", "Hackathons", "Photos", "End",
 ] as const;
-export type GarageStopId = (typeof GARAGE_STOP_ORDER)[number];
+export type GarageStopId = (typeof GARAGE_STOPS)[number];
+/* The stops the Garage Lab tour visits: the builds. Research, speaking, presentations and
+   affiliations are the Research Portfolio's; their displays stay on the wall as part of the room.
+   Put an id back in this list to put its stop back in the tour. */
+export const GARAGE_STOP_ORDER: readonly GarageStopId[] = ["Work", "Tool", "Hackathons", "Photos", "End"];
 
 export const EXHIBIT_PAGES = {
   research: { title: "Research", screenTitle: "Research & Publications", linkLabel: "Open research on the display" },

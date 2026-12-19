@@ -6,6 +6,8 @@ import {
 } from "@/components/Lab/minEPlan";
 import { BASIS, FLAT, PIECES, STAGES, STAGE_START, fitted, type PieceFrom } from "@/components/Lab/minEAssembly";
 import { BED, FILE_SETS, sizeOf } from "./files";
+import GuideToc from "./GuideToc";
+import Rows from "./Rows";
 import "./minmoov.css";
 
 /* The build guide for min-E. Every number on the page is read from minEPlan.ts (the same
@@ -153,18 +155,8 @@ export default function MinMoovGuide() {
           <div><dt>Parts and filament</dt><dd>{sum(all)}</dd></div>
         </dl>
         <Link className="mm-button" href={PLAN_3D}>Open the plan in 3D <span aria-hidden="true">→</span></Link>
-        <nav className="mm-toc" aria-label="On this page">
-          <a href="#sizes">Sizes</a>
-          <a href="#servos">Servos</a>
-          <a href="#boards">Boards</a>
-          <a href="#cables">Cables</a>
-          <a href="#prices">Prices</a>
-          <a href="#printing">Printing</a>
-          <a href="#order">Assembly</a>
-          <a href="#open">Not settled</a>
-          <a href="#credit">Credit</a>
-        </nav>
       </header>
+      <GuideToc items={[["sizes", "Sizes"], ["servos", "Servos"], ["boards", "Boards"], ["cables", "Cables"], ["prices", "Prices"], ["printing", "Printing"], ["order", "Assembly"], ["open", "Not settled"], ["credit", "Credit"]]} />
 
       <section id="sizes" className="mm-section">
         <h2>Sizes</h2>
@@ -172,6 +164,7 @@ export default function MinMoovGuide() {
           Every length is 0.64 of the full-size robot. Two sources agree: the 64% head files measure 102.6 × 139.7 mm, and the full-size model
           scaled by 0.64 gives 103.7 × 140.8 mm.
         </p>
+        <Rows count={SIZES.length + MORE_SIZES.length} of="lengths">
         <table className="mm-table">
           <thead><tr><th scope="col">Length</th><th scope="col" className="is-num">Size</th><th scope="col">Source</th></tr></thead>
           <tbody>
@@ -183,6 +176,7 @@ export default function MinMoovGuide() {
             ))}
           </tbody>
         </table>
+        </Rows>
       </section>
 
       <section id="servos" className="mm-section">
@@ -289,6 +283,7 @@ export default function MinMoovGuide() {
           the waist. The camera sits in the forehead and the microphone behind the chest plate. Left and right are the robot&rsquo;s own.
         </p>
         <h3>How much room there is</h3>
+        <Rows count={CLEAR.length} of="parts">
         <table className="mm-table is-prose">
           <thead><tr><th scope="col">Part</th><th scope="col">Room</th></tr></thead>
           <tbody>
@@ -297,6 +292,7 @@ export default function MinMoovGuide() {
             ))}
           </tbody>
         </table>
+        </Rows>
         <h3>Addresses</h3>
         <table className="mm-table">
           <thead><tr><th scope="col">Driver board</th><th scope="col">I²C address</th><th scope="col">Jumpers to solder</th><th scope="col" className="is-num">Servos</th></tr></thead>
@@ -315,6 +311,7 @@ export default function MinMoovGuide() {
           the route plus 15% for bends and 30 mm of slack for every moving joint it crosses, rounded up to 10 mm. Some parts come with a lead
           of their own, which only has to reach.
         </p>
+        <Rows count={trunks.length} of="cables">
         <table className="mm-table">
           <thead><tr><th scope="col">Cable</th><th scope="col">Wires</th><th scope="col" className="is-num">Route</th><th scope="col" className="is-num">Cut to</th></tr></thead>
           <tbody>
@@ -328,12 +325,14 @@ export default function MinMoovGuide() {
             ))}
           </tbody>
         </table>
+        </Rows>
         <h3>Servo leads</h3>
         <p>
           The {SERVO.std.model} comes with a {mm(SERVO.std.lead)} lead and the {SERVO.micro.model} with a {mm(SERVO.micro.lead)} lead.{" "}
           {leads.length - short.length} of the {leads.length} leads reach their board as supplied. {short.length} need an extension of{" "}
           {Math.min(...short.map(extensionMm))} to {Math.max(...short.map(extensionMm))} mm.
         </p>
+        <Rows count={leads.length} of="servo leads">
         <table className="mm-table">
           <thead><tr><th scope="col">Servo</th><th scope="col">Board</th><th scope="col" className="is-num">Needed</th><th scope="col" className="is-num">Supplied</th><th scope="col">Result</th></tr></thead>
           <tbody>
@@ -348,6 +347,7 @@ export default function MinMoovGuide() {
             ))}
           </tbody>
         </table>
+        </Rows>
       </section>
 
       <section id="prices" className="mm-section">
@@ -357,6 +357,7 @@ export default function MinMoovGuide() {
           without the Raspberry Pi, its SD card, its regulator, its two USB leads and the camera, it comes to {sum(offboard)}. The low end takes the cheapest
           listing found for every part, so a build under $1,000 is possible and not certain.
         </p>
+        <Rows count={BOM.length} of="parts">
         <table className="mm-table mm-prices">
           <thead>
             <tr><th scope="col">Part</th><th scope="col" className="is-num">Qty</th><th scope="col" className="is-num">Each</th><th scope="col" className="is-num">Line</th><th scope="col">Where to buy</th></tr>
@@ -387,6 +388,7 @@ export default function MinMoovGuide() {
             <tr><th scope="row" colSpan={3}>Without an onboard computer</th><td className="is-num">{sum(offboard)}</td><td /></tr>
           </tfoot>
         </table>
+        </Rows>
         <p className="mm-small">None of the shop links are affiliate links. A soldering iron, a multimeter and a 3D printer are not in the list.</p>
       </section>
 
@@ -397,6 +399,7 @@ export default function MinMoovGuide() {
           Gael&rsquo;s own 64% sets cover the arms, shoulders, chest plates and hands. The head, back, stomach, pelvis and legs exist only in
           the sets scaled and joined by Lecagnois, which ship in the same download. Some parts appear in both, so compare before printing.
         </p>
+        <Rows count={PRINT.length} of="body parts">
         <table className="mm-table is-prose">
           <thead><tr><th scope="col">Body part</th><th scope="col">Gael&rsquo;s 64% files</th><th scope="col">Lecagnois&rsquo;s files</th><th scope="col">Instructions to follow</th></tr></thead>
           <tbody>
@@ -410,6 +413,7 @@ export default function MinMoovGuide() {
             ))}
           </tbody>
         </table>
+        </Rows>
         <ul className="mm-list">
           <li>Every one of Gael&rsquo;s 64% files fits a {BED} mm bed. The largest is 93 × 69 mm.</li>
           <li>

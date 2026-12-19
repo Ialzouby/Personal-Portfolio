@@ -20,7 +20,7 @@ export default function WithLayout({
 
   return (
     <div className="d-flex flex-column">
-      <Header homeHref="/about" viewLink={{ href: "/", label: "Garage view" }} />
+      <Header homeHref="/about" views="portfolio" />
       {/* <BottomNav /> */}
       <div className={`main-content w-100 ${isHome ? "" : "floating-header-offset"}`}>{children}</div>
     </div>

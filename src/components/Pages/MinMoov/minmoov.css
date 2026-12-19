@@ -33,12 +33,27 @@
 .mm-facts dd { margin: 4px 0 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mm a.mm-button { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 20px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; text-decoration: none; }
 .mm a.mm-button:hover { filter: brightness(1.08); }
-.mm-toc { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
-.mm .mm-toc a { font-size: 15px; color: var(--soft); text-decoration: none; padding: 4px 0; }
+/* The contents row. It starts under the introduction and then stays at the top of the screen for the
+   whole page, on one line that scrolls sideways where it does not fit. The site's header slides away
+   on the way down the page and back on the way up: the row sits under it while it is there
+   (--mm-under) and at the very top while it is away. Its shade above covers the strip behind the header. */
+.mm-toc { --mm-under: 78px; position: sticky; top: var(--mm-under); z-index: 20; display: flex; flex-wrap: nowrap; gap: 0 20px; margin-top: 18px; padding: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid transparent; background: rgb(var(--n1)); overflow-x: auto; scrollbar-width: none; transition: top 0.38s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease; }
+.mm-toc::-webkit-scrollbar { display: none; }
+/* the site's content box hides sideways overflow, which makes it the box a sticky row would stick to; clipping does the same job and leaves the row to the page */
+.main-content:has(.mm) { overflow-x: clip; overflow-y: visible; }
+html:has(.header-nav.is-hidden) .mm-toc { top: 0; }
+.mm-toc.is-stuck { border-top-color: transparent; border-bottom-color: var(--line); }
+.mm-toc.is-stuck::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: var(--mm-under); z-index: -1; background: rgb(var(--n1)); pointer-events: none; }
+html:has(.header-nav.is-hidden) .mm-toc.is-stuck::before { display: none; }
+.mm .mm-toc a { flex: none; padding: 10px 0; font-size: 15px; color: var(--soft); text-decoration: none; white-space: nowrap; }
 .mm .mm-toc a:hover { color: var(--accent); }
+.mm .mm-toc a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+@media (prefers-reduced-motion: reduce) { .mm-toc { transition: none; } }
+/* a long table's "show all" button: only where rows are drawn as cards (below) */
+.mm-rows-more { display: none; }
 
 /* ---- sections ---- */
-.mm-section { padding-top: 56px; scroll-margin-top: 70px; }
+.mm-section { padding-top: 56px; scroll-margin-top: 84px; }
 .mm-list { margin: 6px 0 18px; padding-left: 20px; list-style: disc; }
 .mm-list li { margin: 0 0 8px; max-width: 72ch; font-size: 17px; line-height: 1.55; color: var(--soft); }
 
@@ -131,6 +146,11 @@
 /* ---- phone ---- */
 @media (max-width: 760px) {
   .mm { padding: 24px 18px 72px; }
+  .mm-toc { --mm-under: 70px; gap: 0 18px; }
+  /* a long table shows its first five rows, and the rest behind one button; a total stays in sight */
+  .mm-rows:not(.is-open) .mm-table > tbody > tr:nth-child(n + 6), .mm-rows:not(.is-open) .mm-table > tbody:nth-of-type(n + 2) { display: none !important; }
+  .mm-rows-more { display: block; width: 100%; min-height: 46px; margin: 12px 0 4px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint); color: var(--accent); font-family: inherit; font-size: 15.5px; font-weight: 600; cursor: pointer; }
+  .mm-rows-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .mm p, .mm-list li { font-size: 16.5px; }
   .mm-section { padding-top: 44px; }
   .mm-facts { grid-template-columns: 1fr 1fr; }

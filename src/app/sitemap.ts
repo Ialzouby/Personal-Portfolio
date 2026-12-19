@@ -7,15 +7,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // Static routes
     const routes = [
         '',
-        '/about',
-        '/portfolio',
-        '/resume',
-        '/research',
-        '/speaking',
-        '/presentations',
         '/minmoov',
         '/bud-e-v2',
         '/contact',
+        '/research-portfolio',
+        '/research-portfolio/research',
+        '/research-portfolio/projects',
+        '/research-portfolio/teaching',
     ].map((route) => ({
         url: `${baseUrl}${route}`,
         lastModified: new Date(),

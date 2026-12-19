@@ -14,7 +14,7 @@ export type ShelfProject = {
 };
 
 const displays: Partial<Record<number, { title: string; summary?: string; model?: ProjectModel; screen?: string }>> = {
-  26: { title: "Raptor RAG", summary: "A retrieval system for NASA’s space biology datasets. It won first place and earned a global nomination at the 2025 NASA Space Apps Challenge.", screen: "/images/lab-work/raptor-rag.jpg" },
+  26: { title: "Raptor RAG", summary: "A retrieval system for NASA’s space biology datasets. It won first place and earned a global nomination at the 2025 NASA Space Apps Challenge.", screen: "/images/lab-work/raptor-rag.webp" },
   21: { title: "MMM-272 Motion", summary: "A text-to-motion model that generates character animation using 272 values per frame, including joint rotations.", screen: "/images/lab-work/mmm272.jpg" },
   22: { title: "Humanoid Robot", model: "humanoid" },
   23: { title: "Expressive Head V2", summary: "A 3D-printed robotic head with 17 degrees of freedom for facial expressions, driven by servos and ROS.", model: "head" },

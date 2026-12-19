@@ -642,7 +642,60 @@ html[data-theme="dark"] .banner-tint-overlay,
   outline-offset: 2px;
 }
 
+/* The switch between the two views: Garage Lab and Research Portfolio */
+.header-views {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(var(--p1), 0.3);
+  border-radius: 9999px;
+  background: rgba(var(--p1), 0.06);
+}
+.header-view {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  color: rgba(var(--n5), 0.82);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.header-view span { font-size: inherit; line-height: inherit; }
+.header-view:hover { background: rgba(var(--p1), 0.12); color: rgba(var(--n5), 1); }
+.header-view.is-on { background: rgb(var(--p1)); color: #fff; }
+.header-view:focus-visible { outline: 2px solid rgb(var(--p1)); outline-offset: 2px; }
+.header-view-short { display: none; }
+@media (max-width: 479.98px) {
+  .header-view { padding: 0 11px; font-size: 0.8125rem; }
+  .header-view-full { display: none; }
+  .header-view-short { display: inline; }
+}
+/* on the portfolio pages the tabs and the switch take the room; LinkedIn, GitHub and Scholar
+   stay in the menu and the footer */
+.header-pill.has-views .social-icons-group { display: none; }
+/* in the garage the pill holds only the name, the switch and Contact */
+.header-pill.is-garage { max-width: 760px; }
+.header-contact-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 9999px;
+  background: rgb(var(--p1));
+  color: #fff;
+}
+
 @media (min-width: 992px) and (max-width: 1199.98px) {
+  .header-pill.has-view-link .header-view { padding-inline: 10px; }
   .header-pill.has-view-link > .d-flex {
     gap: 8px !important;
   }

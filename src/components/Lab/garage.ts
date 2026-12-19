@@ -98,8 +98,13 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
   const rebase = (m: THREE.Material, hex: number) => { const t = tones.find((x) => x.m === m); if (t) t.base = hex; };
 
   const add = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number, parent: THREE.Object3D = room) => { o.position.set(x, y, z); parent.add(o); return o; };
+  // boxes of one size share one geometry: the room repeats its rails, shelves and bins, and building
+  // a rounded box is the slowest part of putting the room up
+  const boxes = new Map<string, THREE.BufferGeometry>();
   const box = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], x: number, y: number, z: number, parent: THREE.Object3D = room, radius = 0) => {
-    const geometry = radius ? new RoundedBoxGeometry(w, h, d, 2, radius) : new THREE.BoxGeometry(w, h, d);
+    const size = `${w} ${h} ${d} ${radius}`;
+    let geometry = boxes.get(size);
+    if (!geometry) boxes.set(size, geometry = radius ? new RoundedBoxGeometry(w, h, d, 2, radius) : new THREE.BoxGeometry(w, h, d));
     const mesh = add(new THREE.Mesh(geometry, m), x, y, z, parent);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;

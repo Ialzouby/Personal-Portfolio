@@ -268,6 +268,15 @@ function printed(geo: THREE.BufferGeometry) {
   return g;
 }
 
+/* Heavy work on a model, in slices: hand the browser a turn whenever a slice has run past a few
+   milliseconds, so scrolling and drawing go on while it is done. */
+let sliceStart = 0;
+const breathe = async () => {
+  if (performance.now() - sliceStart < 10) return;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  sliceStart = performance.now();
+};
+
 type Robot = { root: THREE.Group; ready: boolean; model?: THREE.Object3D; mats?: Record<string, THREE.MeshStandardMaterial>; joints: Record<string, { node: THREE.Object3D; rest: THREE.Quaternion; axis: THREE.Vector3 }> };
 function loadRobot(loader: GLTFLoader, url: string, pal: () => Palette, onReady?: (r: Robot) => void): Robot {
   const r: Robot = { root: new THREE.Group(), ready: false, joints: {} };
@@ -279,55 +288,60 @@ function loadRobot(loader: GLTFLoader, url: string, pal: () => Palette, onReady?
       iris: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2, emissive: ACCENT, emissiveIntensity: 0.6 }),
       kinect: new THREE.MeshStandardMaterial({ color: 0x1d4a6b, roughness: 0.3, metalness: 0.5 }),
     });
-    // split the big body shells into the pieces they were printed as, so each one joins on its own
-    gltf.scene.updateWorldMatrix(true, true);
-    const toBody = new THREE.Matrix4().copy(gltf.scene.matrixWorld).invert();
-    const shells: THREE.Mesh[] = [];
-    gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && PRINTED_IN_PIECES.has(o.parent?.name ?? "")) shells.push(o as THREE.Mesh); });
-    for (const shell of shells) {
-      const pieces = slicePrinted(shell.geometry, new THREE.Matrix4().multiplyMatrices(toBody, shell.matrixWorld));
-      if (pieces.length < 2) continue;
-      pieces.forEach((g, i) => {
-        const piece = new THREE.Mesh(g, shell.material);
-        piece.name = `${shell.name || shell.parent!.name}_piece${i + 1}`;
-        piece.position.copy(shell.position);
-        piece.quaternion.copy(shell.quaternion);
-        piece.scale.copy(shell.scale);
-        shell.parent!.add(piece);
-      });
-      shell.parent!.remove(shell);
-      shell.geometry.dispose();
-    }
-    const creased = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
-    gltf.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        if (!creased.has(m.geometry)) {
-          const g = toCreasedNormals(m.geometry, 0.7);
-          // the STL parts carry no UVs; map v to print height so the layer lines stack upward
-          const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
-          for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + pos.getY(i)) * 30; uv[i * 2 + 1] = pos.getZ(i) / 0.012; }
-          g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-          creased.set(m.geometry, g);
-          m.geometry.dispose();
-        }
-        m.geometry = creased.get(m.geometry)!;
-        m.castShadow = m.receiveShadow = true;
-        const old = m.material as THREE.Material;
-        m.material = mats[old.name] ?? mats.frame;
+    return (async () => {
+      // split the big body shells into the pieces they were printed as, so each one joins on its own
+      gltf.scene.updateWorldMatrix(true, true);
+      const toBody = new THREE.Matrix4().copy(gltf.scene.matrixWorld).invert();
+      const shells: THREE.Mesh[] = [];
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && PRINTED_IN_PIECES.has(o.parent?.name ?? "")) shells.push(o as THREE.Mesh); });
+      for (const shell of shells) {
+        await breathe();
+        const pieces = slicePrinted(shell.geometry, new THREE.Matrix4().multiplyMatrices(toBody, shell.matrixWorld));
+        if (pieces.length < 2) continue;
+        pieces.forEach((g, i) => {
+          const piece = new THREE.Mesh(g, shell.material);
+          piece.name = `${shell.name || shell.parent!.name}_piece${i + 1}`;
+          piece.position.copy(shell.position);
+          piece.quaternion.copy(shell.quaternion);
+          piece.scale.copy(shell.scale);
+          shell.parent!.add(piece);
+        });
+        shell.parent!.remove(shell);
+        shell.geometry.dispose();
       }
-      const axis = o.userData?.axis as number[] | undefined;
-      if (axis) r.joints[o.name] = { node: o, rest: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(axis) };
-    });
-    // URDF is z-up, facing +x; the scene is y-up with figures facing +z
-    const zUp = new THREE.Group();
-    zUp.rotation.x = -Math.PI / 2;
-    zUp.add(gltf.scene);
-    r.root.add(zUp);
-    r.root.rotation.y = -Math.PI / 2;
-    r.model = gltf.scene;
-    r.ready = true;
-    onReady?.(r);
+      const creased = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+      const meshes: THREE.Mesh[] = [];
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      for (const m of meshes) {
+          if (!creased.has(m.geometry)) {
+            await breathe();
+            const g = toCreasedNormals(m.geometry, 0.7);
+            // the STL parts carry no UVs; map v to print height so the layer lines stack upward
+            const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+            for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + pos.getY(i)) * 30; uv[i * 2 + 1] = pos.getZ(i) / 0.012; }
+            g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+            creased.set(m.geometry, g);
+            m.geometry.dispose();
+          }
+          m.geometry = creased.get(m.geometry)!;
+          m.castShadow = m.receiveShadow = true;
+          const old = m.material as THREE.Material;
+          m.material = mats[old.name] ?? mats.frame;
+      }
+      gltf.scene.traverse((o) => {
+        const axis = o.userData?.axis as number[] | undefined;
+        if (axis) r.joints[o.name] = { node: o, rest: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(axis) };
+      });
+      // URDF is z-up, facing +x; the scene is y-up with figures facing +z
+      const zUp = new THREE.Group();
+      zUp.rotation.x = -Math.PI / 2;
+      zUp.add(gltf.scene);
+      r.root.add(zUp);
+      r.root.rotation.y = -Math.PI / 2;
+      r.model = gltf.scene;
+      r.ready = true;
+      onReady?.(r);
+    })();
   });
   return r;
 }
@@ -519,7 +533,55 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const v = new THREE.Vector3(), v2 = new THREE.Vector3();
   const q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  /* Loading without a stall. A material's shaders are compiled the first time it is drawn, and the
+     frame waits for them; so a model is compiled in the background (compileAsync, on the GPU
+     driver's own threads where the browser allows) and stays hidden until its shaders are ready.
+     The robot on the stand is what the first screen shows, so its file is fetched first and the
+     rest wait for it, rather than sharing the connection with it. */
   const loader = new GLTFLoader();
+  const warming = new Set<THREE.Object3D>();
+  /** compile everything under `root`, the hidden parts too, without drawing it */
+  const warm = (root: THREE.Object3D) => {
+    const hidden: THREE.Object3D[] = [];
+    root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    let materials: Set<THREE.Material>;
+    try { materials = renderer.compile(root, camera, scene) as unknown as Set<THREE.Material>; } catch { materials = new Set(); }
+    for (const o of hidden) o.visible = false;
+    // wait until every program reports it is linked (three's own compileAsync throws on a material
+    // that got no program), and never longer than a few seconds
+    return new Promise<void>((resolve) => {
+      const until = performance.now() + 4000;
+      const check = () => {
+        for (const m of materials) {
+          const program = (renderer.properties.get(m) as { currentProgram?: { isReady: () => boolean } }).currentProgram;
+          if (!program || program.isReady()) materials.delete(m);
+        }
+        if (!materials.size || performance.now() > until) resolve(); else setTimeout(check, 16);
+      };
+      check();
+    });
+  };
+  const inScene = (o: THREE.Object3D | null) => { while (o && o !== scene) o = o.parent; return o === scene; };
+  const reveal = (model: THREE.Object3D) => {
+    if (!inScene(model) || !model.visible) return;
+    const ready = warm(model);
+    model.visible = false;
+    warming.add(model);
+    ready.then(() => { if (warming.delete(model)) model.visible = true; });
+  };
+  const FIRST = "/models/humanoid.glb";
+  let firstDone = false;
+  const waiting: (() => void)[] = [];
+  const letRestIn = () => { if (firstDone) return; firstDone = true; for (const go of waiting.splice(0)) go(); };
+  setTimeout(letRestIn, 5000); // never hold the rest for long if the robot is slow
+  const loadNow = loader.load.bind(loader);
+  loader.load = (url, onLoad, onProgress, onError) => {
+    const go = () => loadNow(url, (gltf) => {
+      // a loader may hand back a promise when it splits its work into slices (see loadRobot)
+      void Promise.resolve(onLoad(gltf) as unknown).then(() => { reveal(gltf.scene); if (url === FIRST) letRestIn(); });
+    }, onProgress, (err) => { if (url === FIRST) letRestIn(); onError?.(err); });
+    if (url === FIRST || firstDone) go(); else waiting.push(go);
+  };
 
   /* ---- the room: the garage's wall, floor, ceiling and everything hung on it (garage.ts) ---- */
   const garage = buildGarage(scene, loader, { ...opts.room, font: opts.monoFont }, opts.onDuckReady);
@@ -638,12 +700,21 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     nerveNodes = ["l", "r"].map((s) =>
       NERVE_LINKS.map((n) => r.model!.getObjectByName(n.startsWith("_") ? s + n : n)).filter(Boolean) as THREE.Object3D[]
     );
-    // the real hardware, shown only in the "inside the robot" tour
-    hardware = buildHardware(scene, r.model!, ACCENT);
-    hardware.groups.forEach((g) => { g.visible = false; });
-    // the plan for the next build, shown as the tour's second robot
-    minE = buildMinE(scene, ACCENT, opts.monoFont);
+    // the tour's models wait for a quiet moment, or for the tour to open, whichever comes first
+    const idle = (fn: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 2000));
+    idle(() => { buildHardwareNow(); idle(buildMinENow); });
   });
+  // the real hardware, shown only in the "inside the robot" tour
+  const buildHardwareNow = () => {
+    if (hardware || !robot.ready) return;
+    hardware = buildHardware(scene, robot.model!, ACCENT);
+    hardware.groups.forEach((g) => { g.visible = false; });
+  };
+  // the plan for the next build, shown as the tour's second robot
+  const buildMinENow = () => {
+    if (minE || !robot.ready) return;
+    minE = buildMinE(scene, ACCENT, opts.monoFont);
+  };
   const robotFig = newFigure(6);
   scene.add(robot.root);
   // the third robot of the tour stands in the InMoov's place, on its own board; its model loads when it is first asked for
@@ -1669,7 +1740,14 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
   };
   document.addEventListener("visibilitychange", onVisibility);
-  raf = requestAnimationFrame(frame);
+  // the first frame waits until the room's shaders are compiled, then the scene fades in
+  let disposedEarly = false;
+  warm(scene).then(() => {
+    if (disposedEarly) return;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+    requestAnimationFrame(() => canvas.classList.add("is-drawn"));
+  });
 
   return {
     setStage: (s, l = 1) => {
@@ -1715,6 +1793,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     setPointer: (x, y) => { if (!sectionTravel && !exhibitFlight) pointer.set(x, y); },
     setOrbit: (yaw, pitch) => { if (!sectionTravel && !exhibitFlight) orbit.set(THREE.MathUtils.clamp(yaw, -0.7, 0.7), pitch); },
     setInspect: (on) => {
+      if (on) { buildHardwareNow(); buildMinENow(); }
       if (on === inspectOn) return;
       inspectOn = on;
       focus = null;
@@ -1776,6 +1855,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     setPins: (p) => { pins = p; },
     setInspectFrame: (left, right) => { frameGoal = Math.min(0.65, Math.max(0.5, (left + 1 - right) / 2)); },
     dispose: () => {
+      disposedEarly = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibility);

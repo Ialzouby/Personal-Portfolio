@@ -296,6 +296,17 @@ const BUDE_BUILD: Build = {
   })),
 };
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const BUILDS: Partial<Record<Tour, Build>> = { mine: MINE_BUILD, budev2: BUDE_BUILD };
+/* A view's address: ?inside=bud-e-v2 is the robot, ?inside=bud-e-v2-build&step=5 a step of its assembly.
+   LabExperience opens whatever the address names, so a reload or a shared link lands where it was copied. */
+const SLUG: Record<Tour, string> = { inmoov: "inmoov", mine: "min-e", budev2: "bud-e-v2" };
+const address = (search: string) => { try { window.history.replaceState(window.history.state, "", window.location.pathname + search + window.location.hash); } catch { /* a browser that limits how often the address may change */ } };
+/* The step a visitor had reached in each build stays in the browser, so a later visit carries on from it. */
+const placeKey = (which: Tour) => `garage-build-step-${SLUG[which]}`;
+const readPlace = (which: Tour) => {
+  try { const n = Number(window.localStorage.getItem(placeKey(which))); return Number.isInteger(n) && n > 0 ? Math.min(n, (BUILDS[which]?.steps.length ?? 1) - 1) : 0; } catch { return 0; }
+};
+const writePlace = (which: Tour, step: number) => { try { window.localStorage.setItem(placeKey(which), String(step)); } catch { /* storage switched off */ } };
 
 /* what one BUD-E v2 step adds: each part with its print file and size, then the fasteners by kind */
 function BudeParts({ index }: { index: number }) {
@@ -342,6 +353,13 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
   const [step, setStep] = useState(initialBuild === false ? 0 : Math.min((initial === "budev2" ? BUDE_BUILD : MINE_BUILD).steps.length - 1, initialBuild));
   const stepRef = useRef(0);
   stepRef.current = step;
+  const robotRef = useRef(robot);
+  robotRef.current = robot;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // the step last seen in each build, and whether the tour has been opened before
+  const places = useRef<Record<Tour, number>>({ inmoov: 0, mine: 0, budev2: 0 });
+  const opened = useRef(false);
   const [more, setMore] = useState<More | null>(null);
   const [stages, setStages] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -377,13 +395,17 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
   };
   const choose = (which: Tour) => {
     if (which === robot) return;
+    // from one assembly to the other robot's: stay in the assembly, at the step last seen there
+    const at = places.current[which], stay = mode === "build" && which !== "inmoov";
     setRobot(which);
     setPart(null);
-    setMode("plan");
-    setStep(0);
+    setMode(stay ? "build" : "plan");
+    setStep(at);
     setMore(null);
+    setStages(false);
     setPlaying(false);
     scene.current?.setTour(which);
+    if (stay) scene.current?.inspectStep(at);
   };
   const view = (next: "plan" | "build") => {
     if (next === mode) return;
@@ -400,15 +422,26 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
     setStep(n);
     setMore(null);
     setStages(false);
+    places.current[robot] = n;
+    writePlace(robot, n);
     scene.current?.inspectStep(n);
     scrollRef.current?.scrollTo({ top: 0 });
+  };
+  // from the finished robot: the whole assembly from its first step, playing on its own
+  const watch = () => {
+    setMode("build");
+    setPart(null);
+    scene.current?.inspectPart(null);
+    go(0);
+    setPlaying(true);
+    panelRef.current?.scrollTo({ top: 0 });
   };
   const build = robot === "budev2" ? BUDE_BUILD : MINE_BUILD, last = build.steps.length - 1;
   const building = robot !== "inmoov" && mode === "build";
   const now = build.steps[Math.min(step, last)];
   // min-E's own extras: the electronics a step fits, and the tutorial its stage follows
   const mineStep = FLAT[Math.min(step, FLAT.length - 1)], stage = STAGES[mineStep.stage], parts = fitted(mineStep);
-  const fold = (which: More) => ({ className: more === which ? "is-active" : "", "aria-expanded": more === which, tabIndex: open ? 0 : -1, onClick: () => setMore(more === which ? null : which) });
+  const fold = (which: More) => ({ className: more === which ? "is-active" : "", "aria-expanded": more === which, tabIndex: open ? 0 : -1, onClick: () => { setStages(false); setMore(more === which ? null : which); } });
   // the arrow keys step through the build; the handler below outlives a render, so it reads these
   const keys = useRef({ building, step, go });
   keys.current = { building, step, go };
@@ -427,11 +460,31 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
     return () => window.removeEventListener("resize", measure);
   }, [open, building, robot, scene]);
 
-  // what a fold holds opens under the card's last line: bring the row of folds to the top, with what it opened below it
+  // what a fold holds takes the place of the step's line, under its title: start it from the top
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [more]);
+
+  // the card's middle fades at its foot while there is more of the step below (lab.css)
   useEffect(() => {
-    const box = scrollRef.current, row = box?.querySelector(".rl-folds");
-    if (more && box && row) box.scrollTo({ top: box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - 2, behavior: "smooth" });
-  }, [more]);
+    const box = scrollRef.current;
+    if (!open || !building || !box) return;
+    const mark = () => box.classList.toggle("is-more", box.scrollHeight - box.scrollTop - box.clientHeight > 6);
+    const settle = setTimeout(mark, 350); // once the card has finished changing height
+    mark();
+    box.addEventListener("scroll", mark, { passive: true });
+    window.addEventListener("resize", mark);
+    return () => { clearTimeout(settle); box.removeEventListener("scroll", mark); window.removeEventListener("resize", mark); };
+  }, [open, building, robot, step, more, stages]);
+
+  // the address follows the view, so a reload or a copied link comes back to this robot and this step
+  useEffect(() => {
+    if (open) address(`?inside=${SLUG[robot]}${building ? `-build&step=${step + 1}` : ""}`);
+  }, [open, robot, building, step]);
+  // Closed, the address is the page's own again. Leaving for another page keeps it, so Back returns to this step.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) address("");
+    wasOpen.current = open;
+  }, [open]);
 
   // a part opened from its pin, or lower down a short panel, is brought to the top of the list
   useEffect(() => {
@@ -452,15 +505,25 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
   useEffect(() => {
     const s = scene.current;
     if (!open || !s) return;
-    // it opens on whichever robot the visitor asked for
-    setRobot(initialRef.current);
+    // The first time it opens on what the link asked for, or on the InMoov; after that, on the robot,
+    // the view and the step the visitor left it on.
+    let which = robotRef.current, onStep = which !== "inmoov" && modeRef.current === "build", at = stepRef.current;
+    if (!opened.current) {
+      opened.current = true;
+      which = initialRef.current;
+      onStep = which !== "inmoov" && buildRef.current !== false;
+      (["mine", "budev2"] as Tour[]).forEach((t) => { places.current[t] = readPlace(t); });
+      if (onStep) places.current[which] = at; // a link's own step comes before the one remembered
+      else at = places.current[which];
+      setRobot(which);
+      setMode(onStep ? "build" : "plan");
+      setStep(at);
+    }
     s.setPins(pinEls.current);
     s.setStepMarks(spotEls.current, tagEls.current);
-    s.setTour(initialRef.current);
+    s.setTour(which);
     s.setInspect(true);
-    const onStep = initialRef.current !== "inmoov" && buildRef.current !== false;
-    setMode(onStep ? "build" : "plan");
-    if (onStep) s.inspectStep(stepRef.current); // the link's step the first time, then wherever the visitor had got to
+    if (onStep) s.inspectStep(at);
     const root = document.documentElement, was = root.style.overflow;
     root.style.overflow = "hidden"; // the page behind stays where it is
     const focus = setTimeout(() => closeRef.current?.focus(), 80);
@@ -551,9 +614,15 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
           ))}
         </div>
         {robot !== "inmoov" && (
-          <div className="rl-modes" role="group" aria-label="What to show">
-            <button type="button" className={`rl-mode ${mode === "plan" ? "is-active" : ""}`} aria-pressed={mode === "plan"} tabIndex={open ? 0 : -1} onClick={() => view("plan")}>{robot === "mine" ? "Plan" : "Robot"}</button>
-            <button type="button" className={`rl-mode ${mode === "build" ? "is-active" : ""}`} aria-pressed={mode === "build"} tabIndex={open ? 0 : -1} onClick={() => view("build")}>Assembly</button>
+          <div className="rl-switch">
+            {/* where the card is short (a phone, while building) the row of three robots folds into this list, beside the view switch */}
+            <select className="rl-robot-pick" aria-label="Which robot" value={robot} tabIndex={open ? 0 : -1} onChange={(e) => choose(e.target.value as Tour)}>
+              {(Object.keys(TOURS) as Tour[]).map((t) => <option key={t} value={t}>{TOURS[t].label}</option>)}
+            </select>
+            <div className="rl-modes" role="group" aria-label="What to show">
+              <button type="button" className={`rl-mode ${mode === "plan" ? "is-active" : ""}`} aria-pressed={mode === "plan"} tabIndex={open ? 0 : -1} onClick={() => view("plan")}>{robot === "mine" ? "Plan" : "Robot"}</button>
+              <button type="button" className={`rl-mode ${mode === "build" ? "is-active" : ""}`} aria-pressed={mode === "build"} tabIndex={open ? 0 : -1} onClick={() => view("build")}>Assembly</button>
+            </div>
           </div>
         )}
         {building && (
@@ -596,8 +665,8 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
             ) : (
               <>
                 <h2 className="rl-inspect-title rl-step-title">{now.title}</h2>
-                <p className="rl-step-body">{now.line}</p>
-                {now.strip.length > 0 && (
+                {!more && <p className="rl-step-body">{now.line}</p>}
+                {!more && now.strip.length > 0 && (
                   <ul className="rl-strip" aria-label="Pieces in this step">
                     {now.strip.map((piece) => (
                       <li key={piece.key}>
@@ -610,13 +679,6 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
                     ))}
                   </ul>
                 )}
-                {/* everything else a builder needs is one press away, so the card itself stays a title and a line */}
-                <div className="rl-folds" role="group" aria-label="More about this step">
-                  <button type="button" {...fold("detail")}>How, in detail</button>
-                  {now.hasParts && <button type="button" {...fold("parts")}>Parts list</button>}
-                  {now.cautions > 0 && <button type="button" {...fold("careful")} className={`is-caution ${more === "careful" ? "is-active" : ""}`}>Careful · {now.cautions}</button>}
-                  <button type="button" {...fold("source")}>Source</button>
-                </div>
                 {more === "detail" && (
                   <ol className="rl-detail">
                     {now.detail.map((item) => (
@@ -685,11 +747,19 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
               </>
             )}
             </div>
+            {/* Everything else a builder needs is one press away, so the card itself stays a title and a line.
+                The row keeps its place above Back and Next on every step: what it opens takes the line's place, and a second press brings the line back. */}
+            <div className="rl-folds" role="group" aria-label="More about this step">
+              <button type="button" {...fold("detail")}>Details</button>
+              {now.hasParts && <button type="button" {...fold("parts")}>Parts</button>}
+              {now.cautions > 0 && <button type="button" {...fold("careful")} className={`is-caution ${more === "careful" ? "is-active" : ""}`}>Careful · {now.cautions}</button>}
+              <button type="button" {...fold("source")}>Source</button>
+            </div>
             <div className="rl-step-nav">
               <button type="button" className="rl-step-btn" disabled={step === 0} tabIndex={open ? 0 : -1} onClick={() => go(step - 1)}><span aria-hidden="true">←</span> Back</button>
               <span className="rl-step-mid">
                 <button type="button" className="rl-step-icon" aria-label="Show this step again" title="Show this step again" tabIndex={open ? 0 : -1} onClick={() => scene.current?.inspectReplay()}><span aria-hidden="true">↻</span></button>
-                <button type="button" className={`rl-step-icon ${playing ? "is-active" : ""}`} aria-pressed={playing} aria-label={playing ? "Pause" : "Play the build"} title={playing ? "Pause" : "Play the build"} disabled={step >= last} tabIndex={open ? 0 : -1} onClick={() => setPlaying(!playing)}><span aria-hidden="true">{playing ? "❚❚" : "▶"}</span></button>
+                <button type="button" className={`rl-step-play ${playing ? "is-active" : ""}`} title={playing ? "Pause" : "Play the build from here"} disabled={step >= last} tabIndex={open ? 0 : -1} onClick={() => setPlaying(!playing)}><span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Pause" : "Play"}</button>
               </span>
               <button type="button" className="rl-step-btn is-next" disabled={step >= last} tabIndex={open ? 0 : -1} onClick={() => go(step + 1)}>Next <span aria-hidden="true">→</span></button>
             </div>
@@ -700,6 +770,11 @@ export default function RobotInspector({ open, onClose, scene, initial = "inmoov
         <p className="rl-index">{tour.index}</p>
         <h2 className="rl-inspect-title">{tour.title}</h2>
         <p className="rl-inspect-lede">{tour.lede}</p>
+        {robot !== "inmoov" && (
+          <button type="button" className="rl-watch" tabIndex={open ? 0 : -1} onClick={watch}>
+            <span aria-hidden="true">▶</span> Watch the build <small>{build.steps.length} steps</small>
+          </button>
+        )}
         <ol className="rl-inspect-list">
           {tour.parts.map((p, i) => {
             const on = part === p.id;

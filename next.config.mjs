@@ -15,8 +15,32 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
-  async redirects() {
+  // The garage's models and pictures are large and change rarely: a browser keeps them for a day and
+  // may use its copy for a week while it fetches a fresh one, so a second visit does not download
+  // them again. (Without this they are served with max-age=0 and checked on every visit.)
+  async headers() {
+    const cache = [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }];
     return [
+      { source: '/models/:path*', headers: cache },
+      { source: '/images/:path*', headers: cache },
+      { source: '/research-portfolio/assets/img/:path*', headers: cache },
+    ];
+  },
+  // The Research Portfolio is the static site in public/research-portfolio (made for a class), served at clean addresses
+  async rewrites() {
+    return [
+      { source: '/research-portfolio', destination: '/research-portfolio/index.html' },
+      { source: '/research-portfolio/:page(research|projects|teaching)', destination: '/research-portfolio/:page.html' },
+    ];
+  },
+  async redirects() {
+    // the old portfolio pages: the Research Portfolio is now the class site in public/research-portfolio
+    const portfolio = [
+      ['/about', ''], ['/research', '/research'], ['/portfolio', '/projects'], ['/portfolio_details/:id*', '/projects'],
+      ['/speaking', '/teaching'], ['/presentations', '/teaching'], ['/leadership', '/teaching'], ['/resume', ''],
+    ].map(([source, page]) => ({ source, destination: `/research-portfolio${page}`, permanent: false }));
+    return [
+      ...portfolio,
       {
         source: '/lab/garage',
         destination: '/',
