@@ -7,6 +7,6 @@ export default function robots(): MetadataRoute.Robots {
             allow: '/',
             disallow: '/private/',
         },
-        sitemap: 'https://issam.up.railway.app/sitemap.xml',
+        sitemap: 'https://issamalzouby.com/sitemap.xml',
     }
 }

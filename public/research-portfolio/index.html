@@ -12,12 +12,13 @@
 <meta property="og:title" content="Issam Alzouby — AI Researcher, UNC Charlotte">
 <meta property="og:description" content="Generative models for human motion synthesis, medical AI, and real-time digital twins.">
 <meta property="og:url" content="https://issamalzouby.com/research-portfolio">
-<meta property="og:image" content="https://issamalzouby.com/research-portfolio/assets/img/profile.png">
+<meta property="og:image" content="https://issamalzouby.com/headshot.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:creator" content="@ialzouby">
 
-<link rel="icon" type="image/png" sizes="192x192" href="/research-portfolio/assets/img/favicon.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/research-portfolio/assets/img/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico" sizes="256x256">
+<link rel="icon" href="/favicon-192x192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;620&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -31,6 +32,7 @@
     } catch (e) {}
   })();
 </script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Person", "name": "Issam Alzouby", "alternateName": ["Issam AlZouby", "Issam Al Zouby"], "url": "https://issamalzouby.com", "image": "https://issamalzouby.com/headshot.png", "jobTitle": "PhD Student and AI Researcher", "affiliation": {"@type": "CollegeOrUniversity", "name": "University of North Carolina at Charlotte"}, "alumniOf": {"@type": "CollegeOrUniversity", "name": "University of North Carolina at Charlotte"}, "knowsAbout": ["Human motion generation", "Humanoid robotics", "Generative AI", "Medical AI", "Digital twins"], "sameAs": ["https://scholar.google.com/citations?user=G51wdWQAAAAJ", "https://github.com/ialzouby", "https://linkedin.com/in/Alzouby", "https://x.com/ialzouby"]}</script>
 </head>
 
 <body>
@@ -40,7 +42,7 @@
   <div class="wrap">
     <nav class="nav" aria-label="Primary">
       <a class="brand" href="/research-portfolio">
-        <img class="brand-mark" src="/research-portfolio/assets/img/avatar.png" alt="" width="28" height="28">
+        <img class="brand-mark" src="/images/headshot-132.webp" alt="" width="28" height="28">
         Issam Alzouby
       </a>
 
@@ -159,58 +161,66 @@
     </div>
   </div>
 
-  <!-- ======================= PUBLICATIONS ======================= -->
-  <section class="section section--flush" id="publications">
+  <!-- ========================== PROJECTS ========================== -->
+  <section class="section section--flush" id="projects">
     <div class="wrap">
       <div class="reveal">
-        <span class="eyebrow">Selected publications</span>
-        <h2 class="section-title">Peer-reviewed work</h2>
+        <span class="eyebrow">Selected work</span>
+        <h2 class="section-title">Systems I have built</h2>
         <p class="section-intro">
-          Co-authored with collaborators at the UNC School of Medicine and Duke Heart Center.
-          Full list and conference presentations on the <a href="/research-portfolio/research">research page</a>.
+          A few representative projects. The <a href="/research-portfolio/projects">full archive</a> covers research
+          systems, clinical AI, embodied platforms, and infrastructure.
         </p>
       </div>
 
-      <div class="pub-list reveal" style="margin-top:40px">
-        <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/meta-analysis.png" alt="" loading="lazy"></div>
-          <div>
-            <h3 class="pub-title">Is Artificial Intelligence Saving Lives? A Meta-Analysis of Real-World Clinical Impact</h3>
-            <p class="pub-authors">Chouffani El Fassi, S., Ngan, Z., <span class="me">Alzouby, I.</span>, et al.</p>
-            <p class="pub-desc">Meta-analysis examining the real-world clinical impact of AI interventions across healthcare settings.</p>
-            <span class="pub-venue">In revision after peer review · Nature Communications</span>
+      <div class="proj-grid reveal" style="margin-top:40px">
+
+        <article class="proj">
+          <div class="proj-media">
+            <span class="proj-award">1st place</span>
+            <img src="/research-portfolio/assets/img/projects/nasa-spaceapps.jpg" alt="NASA Space Apps Challenge project" loading="lazy">
+          </div>
+          <div class="proj-body">
+            <span class="proj-kicker">NASA Space Apps 2025</span>
+            <h3>Raptor RAG — Space Biology Retrieval</h3>
+            <p>Built Raptor RAG: an advanced retrieval-augmented generation system designed around NASA's
+               space biology data for intelligent ingestion and retrieval.</p>
+            <div class="tag-row">
+              <span class="tag tag--accent">Global nominee</span><span class="tag">LLMs</span><span class="tag">Vector search</span>
+            </div>
           </div>
         </article>
 
-        <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/medical-ai-market.jpeg" alt="" loading="lazy"></div>
-          <div>
-            <h3 class="pub-title">Gaps and Opportunities in the Medical AI Market</h3>
-            <p class="pub-authors"><span class="me">Alzouby, I.</span>, Chouffani El Fassi, S., Shahrour, L., et al.</p>
-            <p class="pub-desc">Comprehensive analysis of current gaps and future opportunities in the medical AI industry.</p>
-            <span class="pub-venue">Under review · Nature Medicine</span>
+        <article class="proj">
+          <div class="proj-media">
+            <img src="/research-portfolio/assets/img/projects/bud-e-v2.webp" alt="BUD-E v2 humanoid, rendered from its print kit" loading="lazy">
+          </div>
+          <div class="proj-body">
+            <span class="proj-kicker">Humanoid robot</span>
+            <h3>BUD-E v2</h3>
+            <p>A 1,058 mm 3D-printed humanoid: an upper body driven by 11 RobStride actuators, on printed
+               display legs. In design from print kit v1.2.</p>
+            <div class="tag-row">
+              <span class="tag tag--accent">11 actuators</span><span class="tag">39 parts</span><span class="tag">In design</span>
+            </div>
           </div>
         </article>
 
-        <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/organ-dcd.png" alt="" loading="lazy"></div>
-          <div>
-            <h3 class="pub-title">Computer Algorithms to Optimize Organ Donation After Circulatory Death (DCD)</h3>
-            <p class="pub-authors">Chouffani El Fassi, S., <span class="me">Alzouby, I.</span>, Yüksel, I., Khan, T., et al.</p>
-            <p class="pub-desc">Novel algorithms designed to improve organ donation outcomes after circulatory death.</p>
-            <span class="pub-venue">Under review · Nature Medicine</span>
+        <article class="proj">
+          <div class="proj-media">
+            <img src="/research-portfolio/assets/img/projects/expressive-head.jpg" alt="Expressive Head V2 with and without its face shell" loading="lazy">
+          </div>
+          <div class="proj-body">
+            <span class="proj-kicker">Human-robot interaction</span>
+            <h3>Expressive Head V2</h3>
+            <p>A 3D-printed robotic head with 17 degrees of freedom for facial expressions, driven by
+               servos and ROS.</p>
+            <div class="tag-row">
+              <span class="tag tag--accent">17 DOF</span><span class="tag">ROS</span><span class="tag">Servos</span>
+            </div>
           </div>
         </article>
 
-        <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/ecmo.png" alt="" loading="lazy"></div>
-          <div>
-            <h3 class="pub-title">AI Tool to Time ECMO for SVC Syndrome Relief: A Use Case in Nonseminomatous Germ Cell Tumor Resection</h3>
-            <p class="pub-authors">Chouffani El Fassi, S., Khoury, L., <span class="me">Alzouby, I.</span>, Haithcock, B.</p>
-            <p class="pub-desc">AI-based tool for optimizing ECMO timing in nonseminomatous germ cell tumor resection cases.</p>
-            <span class="pub-venue">Under review · Nature Medicine</span>
-          </div>
-        </article>
       </div>
     </div>
   </section>
@@ -276,62 +286,56 @@
     </div>
   </section>
 
-  <!-- ========================== PROJECTS ========================== -->
-  <section class="section" id="projects">
+  <!-- ======================= PUBLICATIONS ======================= -->
+  <section class="section" id="publications">
     <div class="wrap">
       <div class="reveal">
-        <span class="eyebrow">Selected work</span>
-        <h2 class="section-title">Systems I have built</h2>
+        <span class="eyebrow">Selected publications</span>
+        <h2 class="section-title">Peer-reviewed work</h2>
         <p class="section-intro">
-          A few representative projects. The <a href="/research-portfolio/projects">full archive</a> covers research
-          systems, clinical AI, embodied platforms, and infrastructure.
+          Co-authored with collaborators at the UNC School of Medicine and Duke Heart Center.
+          Full list and conference presentations on the <a href="/research-portfolio/research">research page</a>.
         </p>
       </div>
 
-      <div class="proj-grid reveal" style="margin-top:40px">
-        <article class="proj">
-          <div class="proj-media">
-            <img src="/research-portfolio/assets/img/projects/mmm272.png" alt="MMM-272 text-to-motion results" loading="lazy">
-          </div>
-          <div class="proj-body">
-            <span class="proj-kicker">Research system</span>
-            <h3>MMM-272: Enhanced Text-to-Motion Generation</h3>
-            <p>State-of-the-art text-to-motion generation with 272-dimensional representation, achieving
-               superior animation quality for game engines.</p>
-            <div class="tag-row">
-              <span class="tag tag--accent">FID 0.093</span><span class="tag">PyTorch</span><span class="tag">SMPL</span>
-            </div>
+      <div class="pub-list reveal" style="margin-top:40px">
+        <article class="pub">
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/meta-analysis.png" alt="" loading="lazy"></div>
+          <div>
+            <h3 class="pub-title">Is Artificial Intelligence Saving Lives? A Meta-Analysis of Real-World Clinical Impact</h3>
+            <p class="pub-authors">Chouffani El Fassi, S., Ngan, Z., <span class="me">Alzouby, I.</span>, et al.</p>
+            <p class="pub-desc">Meta-analysis examining the real-world clinical impact of AI interventions across healthcare settings.</p>
+            <span class="pub-venue">In revision after peer review · Nature Communications</span>
           </div>
         </article>
 
-        <article class="proj">
-          <div class="proj-media">
-            <span class="proj-award">1st place</span>
-            <img src="/research-portfolio/assets/img/projects/nasa-spaceapps.jpg" alt="NASA Space Apps Challenge project" loading="lazy">
-          </div>
-          <div class="proj-body">
-            <span class="proj-kicker">NASA Space Apps 2025</span>
-            <h3>Raptor RAG — Space Biology Retrieval</h3>
-            <p>Built Raptor RAG: an advanced retrieval-augmented generation system designed around NASA's
-               space biology data for intelligent ingestion and retrieval.</p>
-            <div class="tag-row">
-              <span class="tag tag--accent">Global nominee</span><span class="tag">LLMs</span><span class="tag">Vector search</span>
-            </div>
+        <article class="pub">
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/medical-ai-market.jpeg" alt="" loading="lazy"></div>
+          <div>
+            <h3 class="pub-title">Gaps and Opportunities in the Medical AI Market</h3>
+            <p class="pub-authors"><span class="me">Alzouby, I.</span>, Chouffani El Fassi, S., Shahrour, L., et al.</p>
+            <p class="pub-desc">Comprehensive analysis of current gaps and future opportunities in the medical AI industry.</p>
+            <span class="pub-venue">Under review · Nature Medicine</span>
           </div>
         </article>
 
-        <article class="proj">
-          <div class="proj-media">
-            <img src="/research-portfolio/assets/img/projects/organ-algorithm.png" alt="Organ donation algorithm visualisation" loading="lazy">
+        <article class="pub">
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/organ-dcd.png" alt="" loading="lazy"></div>
+          <div>
+            <h3 class="pub-title">Computer Algorithms to Optimize Organ Donation After Circulatory Death (DCD)</h3>
+            <p class="pub-authors">Chouffani El Fassi, S., <span class="me">Alzouby, I.</span>, Yüksel, I., Khan, T., et al.</p>
+            <p class="pub-desc">Novel algorithms designed to improve organ donation outcomes after circulatory death.</p>
+            <span class="pub-venue">Under review · Nature Medicine</span>
           </div>
-          <div class="proj-body">
-            <span class="proj-kicker">Duke &amp; UNC research</span>
-            <h3>DCD Organ Donation Algorithm</h3>
-            <p>An algorithm projecting a 94% improvement in organ-donation success while reducing ICU
-               workload, developed with the Duke Heart Center.</p>
-            <div class="tag-row">
-              <span class="tag tag--accent">+94% success</span><span class="tag">Healthcare AI</span>
-            </div>
+        </article>
+
+        <article class="pub">
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/ecmo.png" alt="" loading="lazy"></div>
+          <div>
+            <h3 class="pub-title">AI Tool to Time ECMO for SVC Syndrome Relief: A Use Case in Nonseminomatous Germ Cell Tumor Resection</h3>
+            <p class="pub-authors">Chouffani El Fassi, S., Khoury, L., <span class="me">Alzouby, I.</span>, Haithcock, B.</p>
+            <p class="pub-desc">AI-based tool for optimizing ECMO timing in nonseminomatous germ cell tumor resection cases.</p>
+            <span class="pub-venue">Under review · Nature Medicine</span>
           </div>
         </article>
       </div>
@@ -363,7 +367,7 @@
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/research-portfolio">
-          <img class="brand-mark" src="/research-portfolio/assets/img/avatar.png" alt="" width="28" height="28">
+          <img class="brand-mark" src="/images/headshot-132.webp" alt="" width="28" height="28">
           Issam Alzouby
         </a>
         <p>Designing intelligent systems with precision, empathy, and bold imagination.</p>

@@ -889,6 +889,28 @@ html[data-theme="light"] .marquee img:hover { filter: none; }
 }
 .page-head p { color: var(--text-dim); max-width: 66ch; font-size: 1.03rem; line-height: 1.75; }
 
+/* ---------- featured talk, at the top of a page ---------- */
+.feature-wrap { padding: clamp(28px, 4vw, 48px) 0 0; }
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 100% 0%, var(--accent-dim), transparent 62%), var(--panel);
+}
+.feature-media { position: relative; min-height: 320px; }
+.feature-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }
+.feature-body { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: clamp(26px, 4.5vw, 56px); }
+.feature-body h2 { font-size: clamp(1.55rem, 3vw, 2.3rem); letter-spacing: -0.03em; line-height: 1.12; }
+.feature-body p { color: var(--text-dim); line-height: 1.75; max-width: 52ch; }
+.feature-body strong { color: var(--text); font-weight: 550; }
+.feature-facts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 780px) {
+  .feature { grid-template-columns: 1fr; }
+  .feature-media { min-height: 0; aspect-ratio: 4 / 3; }
+}
+
 /* ---------- contact / CTA ---------- */
 .cta {
   position: relative;

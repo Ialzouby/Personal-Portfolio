@@ -2,7 +2,7 @@ import { MetadataRoute } from 'next'
 import { presentations } from '@/../public/data/PresentationData'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-    const baseUrl = 'https://issam.up.railway.app' // Or whatever the domain is
+    const baseUrl = 'https://issamalzouby.com'
 
     // Static routes
     const routes = [

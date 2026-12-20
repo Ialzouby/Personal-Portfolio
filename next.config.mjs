@@ -39,7 +39,12 @@ const nextConfig = {
       ['/about', ''], ['/research', '/research'], ['/portfolio', '/projects'], ['/portfolio_details/:id*', '/projects'],
       ['/speaking', '/teaching'], ['/presentations', '/teaching'], ['/leadership', '/teaching'], ['/resume', ''],
     ].map(([source, page]) => ({ source, destination: `/research-portfolio${page}`, permanent: false }));
+    // one address for search engines: www and the Railway address forward to the main domain
+    const hosts = ['www.issamalzouby.com', 'issam.up.railway.app'].map((host) => ({
+      source: '/:path*', has: [{ type: 'host', value: host }], destination: 'https://issamalzouby.com/:path*', permanent: true,
+    }));
     return [
+      ...hosts,
       ...portfolio,
       {
         source: '/lab/garage',
