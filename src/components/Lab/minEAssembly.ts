@@ -1025,8 +1025,6 @@ export const FLAT: FlatStep[] = STAGES.flatMap((stage, s) => {
 FLAT.forEach((step, i) => { step.index = i; });
 /** the first step of each stage */
 export const STAGE_START = STAGES.map((_, s) => FLAT.findIndex((f) => f.stage === s));
-/** how many written steps the walk-through covers */
-export const WRITTEN = STAGES.reduce((sum, stage) => sum + stage.steps.length, 0);
 
 /** the step at which each part of the body first appears */
 export const REGION_START = Object.fromEntries(REGIONS.map((r) => [r, FLAT.findIndex((f) => f.focus.includes(r))])) as Record<Region, number>;

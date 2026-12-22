@@ -4,19 +4,15 @@ import { Presentation } from "@/../public/data/PresentationData";
 import GoogleSlidesEmbed from "@/components/Pages/Presentations/GoogleSlidesEmbed";
 import PresentationCard from "@/components/Pages/Presentations/PresentationCard";
 import Footer from "@/components/Shared/Footer/Footer";
-import Link from "next/link";
 import {
     PiCalendarBlank,
     PiClock,
     PiTag,
-    PiShareNetwork,
-    PiDownloadSimple,
     PiCheckCircle,
     PiBookOpenText,
     PiListNumbers,
     PiLinkedinLogo,
     PiTwitterLogo,
-    PiEnvelopeSimple,
     PiLinkSimple,
     PiPresentationChart
 } from "react-icons/pi";
@@ -26,6 +22,8 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
     const related = presentations
         .filter(p => p.id !== presentation.id)
         .slice(0, 2);
+
+    const address = `https://issamalzouby.com/presentations/${presentation.slug}`;
 
     const handleCopyLink = () => {
         navigator.clipboard.writeText(window.location.href);
@@ -40,8 +38,8 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                     {/* Breadcrumbs */}
                     <nav aria-label="breadcrumb" className="mb-6">
                         <ol className="breadcrumb fs-seven">
-                            <li className="breadcrumb-item"><Link href="/" className="text-decoration-none n4-color">Home</Link></li>
-                            <li className="breadcrumb-item"><Link href="/presentations" className="text-decoration-none n4-color">Presentations</Link></li>
+                            <li className="breadcrumb-item"><a href="/research-portfolio" className="text-decoration-none n4-color">Research Portfolio</a></li>
+                            <li className="breadcrumb-item"><a href="/research-portfolio/research#presentations" className="text-decoration-none n4-color">Presentations</a></li>
                             <li className="breadcrumb-item active n5-color" aria-current="page">{presentation.title}</li>
                         </ol>
                     </nav>
@@ -69,10 +67,10 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                             <button className="btn btn-outline-light d-flex align-items-center gap-2 rounded-pill px-3 py-2 n5-color border-secondary-subtle" onClick={handleCopyLink}>
                                 <PiLinkSimple /> Copy
                             </button>
-                            <a href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(presentation.title)}&url=${encodeURIComponent(typeof window !== "undefined" ? window.location.href : "")}`} target="_blank" rel="noopener noreferrer" className="btn btn-outline-light rounded-circle p-2 n5-color border-secondary-subtle d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }}>
+                            <a href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(presentation.title)}&url=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer" aria-label="Share on X" className="btn btn-outline-light rounded-circle p-2 n5-color border-secondary-subtle d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }}>
                                 <PiTwitterLogo />
                             </a>
-                            <a href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(typeof window !== "undefined" ? window.location.href : "")}`} target="_blank" rel="noopener noreferrer" className="btn btn-outline-light rounded-circle p-2 n5-color border-secondary-subtle d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }}>
+                            <a href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer" aria-label="Share on LinkedIn" className="btn btn-outline-light rounded-circle p-2 n5-color border-secondary-subtle d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }}>
                                 <PiLinkedinLogo />
                             </a>
                         </div>
@@ -83,7 +81,7 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                         <div className="col-lg-8">
                             {/* Slides Embed */}
                             <div className="mb-8" id="presentation">
-                                <GoogleSlidesEmbed slidesId={presentation.slidesId} />
+                                <GoogleSlidesEmbed slidesId={presentation.slidesId} title={presentation.title} />
                                 <div className="mt-3 fs-eight text-muted text-center d-flex align-items-center justify-content-center gap-2">
                                     <span>Use arrow keys or click to navigate slides. Press 'F' or Fullscreen icon for best experience.</span>
                                 </div>
@@ -92,9 +90,9 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                             {/* Overview */}
                             {presentation.overview && (
                                 <div className="mb-8">
-                                    <h3 className="fw-semibold n5-color mb-4 d-flex align-items-center gap-2">
+                                    <h2 className="fs-four fw-semibold n5-color mb-4 d-flex align-items-center gap-2">
                                         <PiCheckCircle className="p1-color" /> What You'll Learn
-                                    </h3>
+                                    </h2>
                                     <div className="bg-light-subtle p-5 rounded-4 border border-light-subtle">
                                         <ul className="d-flex flex-column gap-3 mb-0">
                                             {presentation.overview.map((item, idx) => (
@@ -111,17 +109,17 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                             {/* Key Concepts */}
                             {presentation.keyConcepts && (
                                 <div className="mb-8">
-                                    <h3 className="fw-semibold n5-color mb-4 d-flex align-items-center gap-2">
+                                    <h2 className="fs-four fw-semibold n5-color mb-4 d-flex align-items-center gap-2">
                                         <PiBookOpenText className="p1-color" /> Key Concepts Covered
-                                    </h3>
+                                    </h2>
                                     <div className="accordion" id="conceptsAccordion">
                                         {presentation.keyConcepts.map((concept, idx) => (
                                             <div className="accordion-item border-0 mb-3 rounded-4 overflow-hidden bg-white shadow-sm" key={idx}>
-                                                <h2 className="accordion-header">
+                                                <h3 className="accordion-header">
                                                     <button className="accordion-button collapsed bg-transparent shadow-none fw-medium n5-color" type="button" data-bs-toggle="collapse" data-bs-target={`#collapse${idx}`}>
                                                         {concept.term}
                                                     </button>
-                                                </h2>
+                                                </h3>
                                                 <div id={`collapse${idx}`} className="accordion-collapse collapse" data-bs-parent="#conceptsAccordion">
                                                     <div className="accordion-body n4-color pt-0">
                                                         {concept.definition}
@@ -140,11 +138,8 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
 
                                 {/* Download / Actions */}
                                 <div className="p-5 rounded-4 bg-glass border border-white-10 shadow-sm mb-6">
-                                    <h4 className="fw-semibold n5-color mb-4 fs-six">Resources</h4>
+                                    <h2 className="fw-semibold n5-color mb-4 fs-six">Resources</h2>
                                     <div className="d-flex flex-column gap-3">
-                                        <button className="btn btn-primary d-flex align-items-center justify-content-center gap-2 w-100 py-3 rounded-pill fw-medium">
-                                            <PiDownloadSimple size={20} /> Download PDF
-                                        </button>
                                         <a
                                             href={`https://docs.google.com/presentation/d/e/${presentation.slidesId}/pub?start=false&loop=false&delayms=3000`}
                                             target="_blank"
@@ -159,9 +154,9 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                                 {/* TOC */}
                                 {presentation.toc && (
                                     <div className="p-5 rounded-4 bg-light-subtle border border-light-subtle mb-6">
-                                        <h4 className="fw-semibold n5-color mb-4 fs-six d-flex align-items-center gap-2">
+                                        <h2 className="fw-semibold n5-color mb-4 fs-six d-flex align-items-center gap-2">
                                             <PiListNumbers className="p1-color" /> Slide Overview
-                                        </h4>
+                                        </h2>
                                         <ul className="list-unstyled d-flex flex-column gap-2 mb-0 fs-seven n4-color">
                                             {presentation.toc.map((item, idx) => (
                                                 <li key={idx} className="pb-2 border-bottom border-light-subtle last-border-0">
@@ -175,9 +170,9 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
                                 {/* Additional Resources */}
                                 {presentation.additionalResources && (
                                     <div className="p-5 rounded-4 bg-light-subtle border border-light-subtle">
-                                        <h4 className="fw-semibold n5-color mb-4 fs-six d-flex align-items-center gap-2">
+                                        <h2 className="fw-semibold n5-color mb-4 fs-six d-flex align-items-center gap-2">
                                             <PiLinkSimple className="p1-color" /> Further Reading
-                                        </h4>
+                                        </h2>
                                         <ul className="d-flex flex-column gap-3 mb-0 list-unstyled">
                                             {presentation.additionalResources.map((res, idx) => (
                                                 <li key={idx}>
@@ -198,16 +193,14 @@ const PresentationDetailsClient = ({ presentation }: { presentation: Presentatio
 
                     {/* Related Presentations */}
                     <div className="mt-15 border-top border-light-subtle pt-10">
-                        <h3 className="fw-semibold n5-color mb-8">Related Presentations</h3>
+                        <h2 className="fs-four fw-semibold n5-color mb-8">Related Presentations</h2>
                         <div className="row g-4">
                             {related.map(p => (
                                 <PresentationCard key={p.id} {...p} />
                             ))}
                         </div>
                         <div className="text-center mt-8">
-                            <Link href="/presentations" className="btn btn-outline-primary rounded-pill px-6 py-3 fw-medium">
-                                View All Presentations
-                            </Link>
+                            <a href="/research-portfolio/research#presentations" className="btn btn-outline-primary rounded-pill px-6 py-3 fw-medium">View All Presentations</a>
                         </div>
                     </div>
 

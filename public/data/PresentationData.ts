@@ -3,17 +3,6 @@ import blog1 from "@/../public/images/blog/blog1.gif";
 import blog2 from "@/../public/images/blog/blog2.jpg";
 import blog3 from "@/../public/images/blog/blog3.webp";
 
-export interface PresentationSection {
-    heading?: string;
-    text?: string;
-    bullets?: string[];
-    image?: StaticImageData;
-    quote?: {
-        text: string;
-        author: string;
-    };
-}
-
 export interface Presentation {
     id: number;
     slug: string;

@@ -22,7 +22,7 @@ export const EXHIBIT_ITEMS: Record<BrowseSection, ExhibitItem[]> = {
     title: paper.title,
     category: paper.journal + " · " + paper.status,
     description: paper.summary,
-    href: `/products_details/${index + 1}`,
+    href: "/research-portfolio/research",
   })),
   speaking: [
     {

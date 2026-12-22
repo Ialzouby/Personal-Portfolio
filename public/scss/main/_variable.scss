@@ -1,5 +1,4 @@
 // default font family
-@import url("https://fonts.googleapis.com/css2?family=Jost:ital,wght@0,100..900;1,100..900&display=swap");
 body {
   font-family: "Jost", sans-serif;
   font-optical-sizing: auto;
@@ -8,7 +7,7 @@ body {
 // default root
 
 :root {
-  --p1: 82, 113, 255;
+  --p1: 63, 91, 234; // white text on it, and it on light grey, both read at 4.5:1 or better
   --p2: 217, 236, 227;
   --n1: 255, 255, 255;
   --n11: 255, 255, 255;
@@ -26,7 +25,7 @@ body {
   --bg1: 120, 171, 168;
   --bg2: 255, 145, 251;
   --bg3: 253, 187, 46;
-  --bg4: 82, 113, 255;
+  --bg4: 63, 91, 234;
   --bg5: 0, 255, 255;
   --bg6: 84, 182, 137;
 

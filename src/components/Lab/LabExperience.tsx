@@ -5,9 +5,10 @@ import Link from "next/link";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Shared/Header/Header";
-import { PROMPTS, type LabScene, type Tour } from "./scene";
+import type { LabScene, Tour } from "./scene"; // types only: the 3D engine is loaded after the page
+import { PROMPTS } from "./prompts";
 import { deployedAppPreview } from "../../../public/data/ResearchDeployedData";
-import RobotInspector from "./RobotInspector";
+import dynamic from "next/dynamic";
 import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, GARAGE_STOP_ORDER, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage, type GarageStopId } from "./content";
 import { PROJECT_COLLECTIONS } from "./projects";
 import { EXHIBIT_ITEMS, type BrowseSection } from "./exhibitItems";
@@ -15,10 +16,14 @@ import { TOOL } from "./tool";
 import { lockSections } from "./sectionLock";
 import "./lab.css";
 
+// the tour of the robots, with every build step in it: fetched once the scene is up, or when it is opened
+const RobotInspector = dynamic(() => import("./RobotInspector"), { ssr: false });
+
 /* The cards and controls over the scene are set in IBM Plex Sans, with Plex Mono for file names
    and counts. The site's own Jost stays on its header and on the introduction. */
-const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex", display: "swap" });
-const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" });
+// the introduction is in the site's own font; these two are for the cards further down, so they do not hold it up
+const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex", display: "swap", preload: false });
+const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap", preload: false });
 
 /* The page is one scroll through the garage. First the robot's story, one beat per step
    (the robot is the subject, not the builder), then the camera goes along the back wall,
@@ -133,7 +138,7 @@ function BrowseExhibitPanel({ section, selected, chooseItem }: {
           <p className="rl-project-category">{item.category}</p>
           <h3>{item.title}</h3>
           <p className="rl-project-description">{item.description}</p>
-          {item.href && <Link href={item.href} className="rl-link" prefetch={false}>Read more</Link>}
+          {item.href && <a href={item.href} className="rl-link">Read more</a>}
         </div>
       )}
     </>
@@ -162,6 +167,7 @@ export default function LabExperience() {
   const [active, setActive] = useState(0);
   const [webgl, setWebgl] = useState(true);
   const [inspect, setInspect] = useState(false);
+  const [inspectorOn, setInspectorOn] = useState(false); // mounted, open or not
   const [inspectTour, setInspectTour] = useState<Tour>("inmoov");
   const [inspectBuild, setInspectBuild] = useState<number | false>(false); // open min-E or BUD-E v2 on this assembly step
   const [duckReady, setDuckReady] = useState(false);
@@ -208,7 +214,14 @@ export default function LabExperience() {
       window.addEventListener("keydown", leaveLandingAnchor, { once: true });
     }
 
-    import("./scene")
+    // the words come first: the 3D code is asked for once the page itself has loaded and drawn
+    const pageReady = new Promise<void>((resolve) => {
+      const drawn = () => requestAnimationFrame(() => setTimeout(resolve, 0));
+      if (document.readyState === "complete") drawn();
+      else window.addEventListener("load", drawn, { once: true });
+    });
+    pageReady
+      .then(() => import("./scene"))
       .then(({ createLabScene }) => {
         if (disposed) return;
         sceneRef.current = createLabScene(canvas, {
@@ -217,6 +230,7 @@ export default function LabExperience() {
           exhibits: { stages: EXHIBIT_STAGES, target: exhibitTarget, items: exhibitItems.current, overlay: exhibitOverlay },
           onDuckReady: () => {
             if (disposed) return;
+            setInspectorOn(true);
             if (anchor) settleLandingAnchor();
             setDuckReady(true);
           },
@@ -225,8 +239,8 @@ export default function LabExperience() {
             badges: AWARDS,
             screen: TOOL.shot.src,
             projects: PROJECT_COLLECTIONS[collectionRef.current].items,
-            photos: ROOM_PHOTOS.map((id) => `/images/lab-gallery/${id}.jpg`),
-            logos: ORGS.map((o) => `/images/${o.file}.png`),
+            photos: ROOM_PHOTOS.map((id) => `/images/lab-gallery/${id}.webp`),
+            logos: ORGS.map((o) => `/images/logos-wall/${o.file}.webp`),
           },
         });
         for (const section of BROWSE_SECTIONS) {
@@ -516,15 +530,15 @@ export default function LabExperience() {
       <main>
         <section className="rl-hero" ref={(el) => { stageEls.current[0] = el; }}>
           <div className="rl-hero-inner" ref={heroInner}>
-            <p className="rl-hero-who">
+            <div className="rl-hero-who">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="rl-face" src="/images/headshot-132.webp" alt="" width={44} height={44} />
-              <span>
-                <b>Issam Alzouby</b>
+              <div>
+                <h1 className="rl-name">Issam Alzouby</h1>
                 PhD student, UNC Charlotte
-              </span>
-            </p>
-            <h1 className="rl-bio">{BIO}</h1>
+              </div>
+            </div>
+            <p className="rl-bio">{BIO}</p>
             <div className="rl-hero-ctas">
               <Link href="#projects" className="rl-link" onNavigate={(event) => onExhibitNavigate("#projects", event)}>Projects</Link>
               <Link href="/contact" className="rl-link">Contact</Link>
@@ -658,7 +672,7 @@ export default function LabExperience() {
                   </div>
                   {!webgl && (
                     <ul className="rl-stop-list">
-                      {shelfProjects.map(({ key, href, title }) => <li key={key}><Link href={href}>{title}</Link></li>)}
+                      {shelfProjects.map(({ key, title }) => <li key={key}>{title}</li>)}
                     </ul>
                   )}
                   <div id="rl-project-detail" hidden={!project}>
@@ -676,7 +690,6 @@ export default function LabExperience() {
                         <p className="rl-project-category">{project.category}</p>
                         <h3>{project.title}</h3>
                         <p className="rl-project-description">{project.description}</p>
-                        <Link href={project.href} className="rl-link" prefetch={false}>View project</Link>
                       </div>
                     )}
                   </div>
@@ -733,7 +746,7 @@ export default function LabExperience() {
           <span className="rl-tools-hint">Drag to rotate</span>
         </div>
       )}
-      {webgl && <RobotInspector key={inspectTour} open={inspect} scene={sceneRef} initial={inspectTour} initialBuild={inspectBuild} onClose={() => setInspect(false)} />}
+      {webgl && (inspect || inspectorOn) && <RobotInspector key={inspectTour} open={inspect} scene={sceneRef} initial={inspectTour} initialBuild={inspectBuild} onClose={() => setInspect(false)} />}
     </div>
   );
 }

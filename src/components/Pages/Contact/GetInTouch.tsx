@@ -80,9 +80,9 @@ export default function GetInTouch() {
   return (
     <div className="max-w-xl mx-auto p-10 rounded-2xl shadow-2xl" style={{ backgroundColor: 'rgba(var(--n1), 1)', border: '1px solid rgba(var(--n3), 0.2)' }}>
       <div className="text-center mb-10">
-        <h2 className="text-4xl font-bold mb-3" style={{ color: 'rgba(var(--n5), 1)' }}>
+        <h1 className="text-4xl font-bold mb-3" style={{ color: 'rgba(var(--n5), 1)' }}>
           Let's Connect
-        </h2>
+        </h1>
         <p className="text-lg" style={{ color: 'rgba(var(--n4), 1)' }}>
           I'd love to hear about your project
         </p>

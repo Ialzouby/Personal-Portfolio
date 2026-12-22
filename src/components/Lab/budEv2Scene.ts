@@ -8,7 +8,8 @@
    are placed from budEv2Placement.ts, as are the fasteners. Steps and their order are in budEv2.ts. */
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { creasedNormals } from "./creased";
 import { ACTUATORS, FASTENERS, JOINTS, KIT } from "./budEv2Placement";
 import { BOARD, DEMO, DEMO_SECONDS, FIX_LINK, FIX_STEP, FLAT, GROUND, INSERT_HOST, ITEMS, ITEM_STEP, PART, PROPS, TIME, TOPICS, TRAY, spreadOf, type Cue, type JointId, type Look, type Side } from "./budEv2";
 
@@ -195,7 +196,7 @@ export function buildBudEv2(scene: THREE.Scene, loader: GLTFLoader, opts: { acce
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         // creased normals, and UVs that stack the print's layer lines upward
-        const geo = toCreasedNormals(mesh.geometry, 0.7), pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
+        const geo = creasedNormals(mesh.geometry, 0.7), pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
         for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + pos.getZ(i)) * 30; uv[i * 2 + 1] = pos.getY(i) / 0.008; }
         geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
         mesh.geometry.dispose();

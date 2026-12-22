@@ -19,7 +19,6 @@ export const SOLE = 0.115;         // min-E hangs on the stand, soles this far a
 export const LEG = 0.579;          // sole to waist
 export const UPPER = 0.561;        // waist to crown
 export const WAIST = SOLE + LEG;
-export const HEIGHT = LEG + UPPER; // 1.14 m standing
 /** a point on the full-size robot moved to the same spot on min-E */
 export const at = (p: V3): V3 => [p[0] * SCALE, WAIST + (p[1] - WAIST_FULL) * SCALE, p[2] * SCALE];
 /** the full-size robot shrunk about its waist: its scale and lift at blend k (0 InMoov, 1 min-E) */
@@ -227,8 +226,6 @@ export const CARRIER = {
 /** a plug's top above the middle of the board its pins stand on */
 export const PLUG = 17.3;
 const pins = (id: string, lx: number, ly: number): V3[] => [on(id, lx, ly, PLUG + 9), on(id, lx, ly, PLUG)];
-/** the top of the plug on a board's n-th servo output */
-export const pinOf = (board: BoardId, n: number): V3 => on(board, PCA.channelX(n), PCA.rowY[1], PLUG);
 /** the two wires into a board's power terminal come in over its long edge */
 const terminal = (id: string): V3[] => [on(id, 0, 17, 4.6), on(id, 0, 12.4, 4.6)];
 

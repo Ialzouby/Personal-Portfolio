@@ -6,14 +6,6 @@ export type Award = { place: string; event: string; year?: string; note?: string
 /* The introduction, as chosen for the hero. */
 export const BIO = "I\u2019m a PhD student at UNC Charlotte. I build robots, research AI for human motion and for medicine, and enter a lot of hackathons.";
 
-export const NAV = [
-  ["Portfolio", "/portfolio"],
-  ["Research", "/research"],
-  ["Presentations", "/presentations"],
-  ["Speaking", "/speaking"],
-  ["Resume", "/resume"],
-];
-
 /* Same four papers, authors and summaries as the site's research page. */
 export const PAPERS = [
   {
@@ -45,7 +37,6 @@ export const PAPERS = [
     summary: "An AI tool for timing ECMO in nonseminomatous germ cell tumor resection cases.",
   },
 ];
-export const ME = "Alzouby, I.";
 
 export const AWARDS: Award[] = [
   { place: "1st", event: "NASA Space Apps Challenge", year: "2025", note: "Global Nominee" },

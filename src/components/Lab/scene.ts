@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { creasedNormals } from "./creased";
+import { PROMPTS } from "./prompts";
 import { buildHardware, type Hardware, type HardwareId } from "./hardware";
 import { buildMinE, type MinE } from "./minE";
 import { buildBudEv2 } from "./budEv2Scene";
@@ -18,12 +19,6 @@ import type { BrowseSection } from "./exhibitItems";
 import { buildArchitecture } from "./architecture";
 import { ASSEMBLY_COMPLETE, buildRobotAssembly } from "./assembly";
 
-export const PROMPTS = [
-  { id: "wave", label: "Wave with the right hand", text: "a person waves with the right hand", hot: [2] },
-  { id: "flex", label: "Flex both arms", text: "a person flexes both arms", hot: [2] },
-  { id: "squat", label: "Do a deep squat", text: "a person does a deep squat", hot: [4, 5] },
-  { id: "dance", label: "Dance to the beat", text: "a person dances to the beat", hot: [2] },
-];
 
 const ACCENT = 0x4b9cd3; // Carolina blue
 const ACCENT_CSS = "#4b9cd3";
@@ -261,7 +256,7 @@ function slicePrinted(geo: THREE.BufferGeometry, toBody: THREE.Matrix4, band = 0
 /* A printed part from one of min-E's own models (metres at min-E's size, y up): creased normals,
    and UVs that stack the layer lines upward at the pitch they have on the robot. */
 function printed(geo: THREE.BufferGeometry) {
-  const g = toCreasedNormals(geo, 0.7);
+  const g = creasedNormals(geo, 0.7);
   const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) { uv[i * 2] = ((pos.getX(i) + pos.getZ(i)) * 30) / MINE_SCALE; uv[i * 2 + 1] = pos.getY(i) / (0.012 * MINE_SCALE); }
   g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
@@ -315,7 +310,7 @@ function loadRobot(loader: GLTFLoader, url: string, pal: () => Palette, onReady?
       for (const m of meshes) {
           if (!creased.has(m.geometry)) {
             await breathe();
-            const g = toCreasedNormals(m.geometry, 0.7);
+            const g = creasedNormals(m.geometry, 0.7);
             // the STL parts carry no UVs; map v to print height so the layer lines stack upward
             const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
             for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + pos.getY(i)) * 30; uv[i * 2 + 1] = pos.getZ(i) / 0.012; }
@@ -499,7 +494,9 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   };
 }): LabScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // a phone's small, dense screen looks the same at 1.5 pixels per point, for little more than half the work of 2
+  const phone = matchMedia("(pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 500px)").matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 2));
   const pal = PALETTE;
   renderer.setClearColor(0x000000, 0); // the page paints the backdrop behind the canvas
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -516,7 +513,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
   key.position.set(3.5, 7, 5.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -3.6, right: 7.6, top: 3.6, bottom: -3.6, near: 1, far: 26 });
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
@@ -1368,7 +1365,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     Math.min(1, Math.max(0, (x - a) / edge)) * Math.min(1, Math.max(0, (b - x) / edge));
   let t = opts.reducedMotion ? 0.55 : 0;
   let burst = 0, sincePrompt = 99, xray = 0;
-  let last = performance.now(), raf = 0;
+  let last = performance.now(), raf = 0, shadowTick = 0;
   const TRAVEL = 1.5; // seconds for a new prompt to get from the words to the robot's arms
 
   const frame = (now: number) => {
@@ -1644,6 +1641,8 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       hush.quaternion.copy(camera.quaternion);
       hush.position.copy(H).addScaledVector(camera.getWorldDirection(v), 0.075);
     }
+    // shadows cost a second pass over the whole room: on a phone they are redrawn every third frame
+    if (phone) { renderer.shadowMap.autoUpdate = false; if (shadowTick++ % 3 === 0) renderer.shadowMap.needsUpdate = true; }
     renderer.render(scene, camera);
 
     if (flight && flightProgress >= 1 && flight.onComplete) {

@@ -1,8 +1,6 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import profile from "@/../public/headshot.png";
-import { usePathname } from "next/navigation";
 import {
   PiLinkedinLogo,
   PiGithubLogo,
@@ -11,8 +9,6 @@ import {
   PiList,
   PiX,
 } from "react-icons/pi";
-import ThemeButton from "@/components/DarkMode/ThemeButton/ThemeButton";
-import { sidebarsData } from "../../../../public/data/Sidebar";
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/Shared/ContactModal";
 
@@ -22,28 +18,25 @@ const VIEWS = [
   { id: "portfolio", href: "/research-portfolio", full: "Research Portfolio", short: "Research" }, // the static site in public/research-portfolio
 ] as const;
 
-const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigation, viewLink, activeHref, views }: {
+/* The Research Portfolio's own pages. They are static pages outside the app, so these are ordinary links. */
+const NAVIGATION = [
+  { name: "Home", url: "/research-portfolio" },
+  { name: "Research", url: "/research-portfolio/research" },
+  { name: "Projects", url: "/research-portfolio/projects" },
+  { name: "Teaching & Outreach", url: "/research-portfolio/teaching" },
+];
+
+const Header = ({ homeHref = "/", interceptNavigation, views }: {
   homeHref?: string;
-  projectsHref?: string;
-  sectionLinks?: Record<string, string>;
   interceptNavigation?: (href: string) => boolean;
-  viewLink?: { href: string; label: string };
-  /** which tab to mark, where a page is one scroll through several of them; the address decides otherwise */
-  activeHref?: string;
-  /** the view this page belongs to; the header then offers the switch between the two. The garage
-      shows only the switch and Contact: its own rail along the bottom moves through it. */
-  views?: (typeof VIEWS)[number]["id"];
+  /** the view this page belongs to. The garage shows only the switch and Contact: its own rail
+      along the bottom moves through it. */
+  views: (typeof VIEWS)[number]["id"];
 }) => {
   const garage = views === "garage";
-  const pathname = usePathname();
-  const path = activeHref ?? pathname;
   const onNavigate = (href: string, event: { preventDefault: () => void }) => {
     if (interceptNavigation?.(href)) event.preventDefault();
   };
-  const navigation = sidebarsData.map((item) => {
-    if (item.url === "/portfolio" && projectsHref) return { ...item, name: "Projects", url: projectsHref };
-    return { ...item, url: item.url === "/" ? homeHref : sectionLinks?.[item.url] ?? item.url };
-  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -89,9 +82,9 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
   return (
     <>
       <header
-        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !sectionLinks && !garage ? "is-hidden" : ""}`}
+        className={`header-nav ${scrolled ? "is-scrolled" : ""} ${hidden && !garage ? "is-hidden" : ""}`}
       >
-        <div className={`header-pill${viewLink || views ? " has-view-link" : ""}${views ? " has-views" : ""}${garage ? " is-garage" : ""}`}>
+        <div className={`header-pill has-view-link has-views${garage ? " is-garage" : ""}`}>
           <div className="d-flex align-items-center justify-content-between gap-3">
             {/* Logo/Profile Section */}
             <Link
@@ -102,7 +95,8 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
               <div className="header-profile-wrapper">
                 <div className="profile-ring"></div>
                 <Image
-                  src={profile}
+                  src="/images/headshot-132.webp"
+                  unoptimized
                   alt="Issam Alzouby"
                   width={40}
                   height={40}
@@ -111,29 +105,22 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                 />
               </div>
               <div className="d-none d-md-block profile-text">
-                <h5 className="mb-0 fw-bold gradient-text">Issam Alzouby</h5>
+                <p className="mb-0 fw-bold gradient-text">Issam Alzouby</p>
                 <span className="fs-nine subtitle-text d-none d-xl-block">PhD Student · AI Researcher</span>
               </div>
             </Link>
 
             {/* Desktop Navigation */}
             {!garage && <nav className="d-none d-lg-flex align-items-center gap-1">
-              {navigation.map(({ id, name, url }) => (
-                <Link
-                  key={id}
-                  href={url}
-                  onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
-                  className={`nav-link px-3 py-2 fw-medium ${path === url ? "active-nav" : ""
-                    }`}
-                >
+              {NAVIGATION.map(({ name, url }) => (
+                <a key={url} href={url} className="nav-link px-3 py-2 fw-medium">
                   <span className="nav-text">{name}</span>
                   <span className="nav-underline"></span>
-                </Link>
+                </a>
               ))}
             </nav>}
 
             <div className="d-flex align-items-center gap-2">
-              {views && (
                 <div className="header-views" role="group" aria-label="View">
                   {VIEWS.map(({ id, href, full, short }) => id === "portfolio" ? (
                     // the Research Portfolio is a static site outside the app: an ordinary link, not a client navigation
@@ -151,6 +138,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                     <Link
                       key={id}
                       href={href}
+                      prefetch={false} // the 3D page is heavy: fetched when asked for
                       onNavigate={interceptNavigation ? (event) => onNavigate(href, event) : undefined}
                       onClick={() => setMobileMenuOpen(false)}
                       className={`header-view${views === id ? " is-on" : ""}`}
@@ -161,17 +149,12 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                     </Link>
                   ))}
                 </div>
-              )}
-              {viewLink && !views && (
-                <Link className="header-view-link" href={viewLink.href} onClick={() => setMobileMenuOpen(false)}>
-                  {viewLink.label}
-                </Link>
-              )}
               {/* Right Section - Desktop */}
               <div className="d-none d-lg-flex align-items-center gap-2">
                 {!garage && <div className="social-icons-group">
                   <Link
                     href="https://www.linkedin.com/in/alzouby/"
+                    aria-label="LinkedIn"
                     className="social-icon-header"
                     target="_blank"
                     rel="noopener noreferrer"
@@ -180,6 +163,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                   </Link>
                   <Link
                     href="https://github.com/Ialzouby"
+                    aria-label="GitHub"
                     className="social-icon-header"
                     target="_blank"
                     rel="noopener noreferrer"
@@ -196,8 +180,6 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                     <PiGraduationCap size={18} />
                   </Link>
                 </div>}
-                {/* <div className="theme-divider"></div> */}
-                {/* <ThemeButton /> */}
                 <button
                   onClick={() => setIsContactOpen(true)}
                   className="contact-btn d-flex align-items-center gap-2"
@@ -214,7 +196,6 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                 </button>
               )}
               {!garage && <div className="d-flex d-lg-none align-items-center gap-3">
-                {/* <ThemeButton /> */}
                 <button
                   className="mobile-menu-toggle"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -228,27 +209,20 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
         </div>
 
         {/* Mobile Menu */}
-        <div className={`mobile-menu d-lg-none ${mobileMenuOpen ? "open" : ""}`}>
+        {!garage && <div className={`mobile-menu d-lg-none ${mobileMenuOpen ? "open" : ""}`}>
           <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)}></div>
           <div className="mobile-menu-content">
             <nav className="d-flex flex-column align-items-center p-4">
-              {navigation.map(({ id, name, url }, index) => (
-                <Link
-                  key={id}
-                  href={url}
-                  onNavigate={interceptNavigation ? (event) => onNavigate(url, event) : undefined}
-                  className={`nav-link-mobile ${path === url ? "active-mobile" : ""}`}
-                  onClick={() => setMobileMenuOpen(false)}
-                  style={{ animationDelay: `${index * 0.05}s` }}
-                >
+              {NAVIGATION.map(({ name, url }, index) => (
+                <a key={url} href={url} className="nav-link-mobile" style={{ animationDelay: `${index * 0.05}s` }}>
                   <span className="mobile-nav-text">{name}</span>
-                  {path === url && <span className="mobile-active-indicator"></span>}
-                </Link>
+                </a>
               ))}
               <div className="mobile-divider"></div>
               <div className="d-flex gap-4 justify-content-center py-3">
                 <Link
                   href="https://www.linkedin.com/in/alzouby/"
+                    aria-label="LinkedIn"
                   className="social-icon-mobile"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -257,6 +231,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
                 </Link>
                 <Link
                   href="https://github.com/Ialzouby"
+                    aria-label="GitHub"
                   className="social-icon-mobile"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -285,7 +260,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
               </button>
             </nav>
           </div>
-        </div>
+        </div>}
       </header>
 
       <style jsx global>{`
@@ -531,13 +506,13 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
           padding: 0.55rem clamp(0.8rem, 2vw, 1.1rem);
           margin-left: 0.25rem;
           border-radius: 9999px !important;
-          background: rgb(82, 113, 255) !important;
+          background: rgb(63, 91, 234) !important;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
           font-size: clamp(0.7rem, 1.5vw, 0.875rem);
           letter-spacing: 0.3px;
-          box-shadow: 0 2px 8px rgba(82, 113, 255, 0.25);
+          box-shadow: 0 2px 8px rgba(63, 91, 234, 0.25);
           transition: all 0.25s ease;
           border: none !important;
           cursor: pointer;
@@ -883,7 +858,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
           padding: 0.75rem 1.5rem;
           border-radius: 99px !important;
           background: linear-gradient(135deg, 
-            rgb(82, 113, 255), 
+            rgb(63, 91, 234), 
             rgb(65, 95, 235)
           ) !important;
           color: #ffffff !important;
@@ -892,7 +867,7 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
           font-size: 1rem;
           letter-spacing: 0.5px;
           box-shadow: 
-            0 6px 20px rgba(82, 113, 255, 0.4),
+            0 6px 20px rgba(63, 91, 234, 0.4),
             inset 0 1px 0 rgba(255, 255, 255, 0.2);
           transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
           margin-top: 1rem;
@@ -928,18 +903,18 @@ const Header = ({ homeHref = "/", projectsHref, sectionLinks, interceptNavigatio
         .contact-btn-mobile:hover {
           background: linear-gradient(135deg, 
             rgb(100, 130, 255), 
-            rgb(82, 113, 255)
+            rgb(63, 91, 234)
           ) !important;
           transform: translateY(-4px) scale(1.03);
           box-shadow: 
-            0 10px 30px rgba(82, 113, 255, 0.5),
-            0 0 0 6px rgba(82, 113, 255, 0.1),
+            0 10px 30px rgba(63, 91, 234, 0.5),
+            0 0 0 6px rgba(63, 91, 234, 0.1),
             inset 0 1px 0 rgba(255, 255, 255, 0.3);
         }
         
         .contact-btn-mobile:active {
           transform: translateY(-2px) scale(1);
-          box-shadow: 0 4px 15px rgba(82, 113, 255, 0.35);
+          box-shadow: 0 4px 15px rgba(63, 91, 234, 0.35);
         }
 
         .contact-btn-mobile svg {

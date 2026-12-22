@@ -1,33 +1,18 @@
 import { MetadataRoute } from 'next'
 import { presentations } from '@/../public/data/PresentationData'
 
-export default function sitemap(): MetadataRoute.Sitemap {
-    const baseUrl = 'https://issamalzouby.com'
+const SITE = 'https://issamalzouby.com'
 
-    // Static routes
-    const routes = [
+export default function sitemap(): MetadataRoute.Sitemap {
+    return [
         '',
-        '/minmoov',
-        '/bud-e-v2',
-        '/contact',
         '/research-portfolio',
         '/research-portfolio/research',
         '/research-portfolio/projects',
         '/research-portfolio/teaching',
-    ].map((route) => ({
-        url: `${baseUrl}${route}`,
-        lastModified: new Date(),
-        changeFrequency: 'monthly' as const,
-        priority: 1,
-    }))
-
-    // Presentations
-    const presentationRoutes = presentations.map((p) => ({
-        url: `${baseUrl}/presentations/${p.slug}`,
-        lastModified: new Date(),
-        changeFrequency: 'monthly' as const,
-        priority: 0.8,
-    }))
-
-    return [...routes, ...presentationRoutes]
+        '/bud-e-v2',
+        '/minmoov',
+        '/contact',
+        ...presentations.map(({ slug }) => `/presentations/${slug}`),
+    ].map((path) => ({ url: SITE + path }))
 }

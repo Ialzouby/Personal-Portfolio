@@ -1,9 +1,16 @@
 import { presentations } from "@/../public/data/PresentationData";
 import PresentationDetailsClient from "./PresentationDetailsClient";
 import { Metadata } from "next";
+import { notFound } from "next/navigation";
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
-    const presentation = presentations.find((p) => p.slug === params.slug);
+export const dynamicParams = false; // an address that is not a presentation is a real 404
+export function generateStaticParams() {
+    return presentations.map(({ slug }) => ({ slug }));
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+    const { slug } = await params;
+    const presentation = presentations.find((p) => p.slug === slug);
 
     if (!presentation) {
         return {
@@ -13,7 +20,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
     }
 
     return {
-        title: `${presentation.title} | ML Presentations`,
+        title: `${presentation.title} | Issam Alzouby`,
         description: presentation.description,
         keywords: presentation.tags,
         openGraph: {
@@ -24,33 +31,39 @@ export async function generateMetadata({ params }: { params: { slug: string } })
     };
 }
 
-const PresentationDetailsPage = ({ params }: { params: { slug: string } }) => {
-    const presentation = presentations.find((p) => p.slug === params.slug);
+const PresentationDetailsPage = async ({ params }: { params: Promise<{ slug: string }> }) => {
+    const { slug } = await params;
+    const presentation = presentations.find((p) => p.slug === slug);
 
-    if (!presentation) {
-        return (
-            <div className="pt-120 pb-120 text-center container">
-                <h2 className="n5-color">Presentation not found</h2>
-                <p className="n4-color">The presentation you are looking for does not exist.</p>
-            </div>
-        );
-    }
+    if (!presentation) notFound();
 
     // Generate JSON-LD
+    const address = `https://issamalzouby.com/presentations/${slug}`;
+    // "January 2026" -> "2026-01"
+    const [month, year] = presentation.date.split(" ");
+    const monthNumber = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(month.slice(0, 3)) / 3 + 1;
     const jsonLd = {
         "@context": "https://schema.org",
-        "@type": "PresentationDigitalDocument",
-        "name": presentation.title,
-        "description": presentation.description,
-        "author": {
-            "@type": "Person",
-            "name": "Issam Alzouby"
-        },
-        "datePublished": presentation.date,
-        "keywords": presentation.tags.join(", "),
-        "learningResourceType": "Presentation",
-        "educationalLevel": "Intermediate",
-        "inLanguage": "en"
+        "@graph": [
+            {
+                "@type": "PresentationDigitalDocument",
+                name: presentation.title,
+                description: presentation.description,
+                url: address,
+                author: { "@type": "Person", "@id": "https://issamalzouby.com/#person", name: "Issam Alzouby", url: "https://issamalzouby.com" },
+                datePublished: `${year}-${String(monthNumber).padStart(2, "0")}`,
+                keywords: presentation.tags.join(", "),
+                inLanguage: "en",
+            },
+            {
+                "@type": "BreadcrumbList",
+                itemListElement: [
+                    { "@type": "ListItem", position: 1, name: "Research Portfolio", item: "https://issamalzouby.com/research-portfolio" },
+                    { "@type": "ListItem", position: 2, name: "Research", item: "https://issamalzouby.com/research-portfolio/research" },
+                    { "@type": "ListItem", position: 3, name: presentation.title, item: address },
+                ],
+            },
+        ],
     };
 
     return (

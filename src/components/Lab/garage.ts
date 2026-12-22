@@ -54,7 +54,6 @@ export type Garage = {
 export const WALL = -3.2;
 const PANEL_TOP = 2.4;     // the black panels stop here; painted wall above
 const CEILING = 3;
-const ACCENT = 0x4b9cd3;
 
 function wrap(c: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, lineHeight: number, maxLines = 9) {
   const words = text.split(" ");

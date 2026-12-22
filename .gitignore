@@ -22,3 +22,5 @@ venv/
 .env.test.local
 
 .env.production.local
+# The old website as one zip (about 650 MB): kept on this computer only, never pushed
+archive/

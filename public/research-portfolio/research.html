@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Research — Issam Alzouby</title>
-<meta name="description" content="Research on generative models for human motion synthesis, medical AI decision support, and real-time digital twins. Publications, talks, and deployed systems.">
+<title>AI &amp; Human Motion Research | Issam Alzouby</title>
+<meta name="description" content="Papers, presentations and deployed systems by Issam Alzouby: text-to-motion generation, medical AI decision support and digital twins.">
 <link rel="canonical" href="https://issamalzouby.com/research-portfolio/research">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Issam Alzouby">
-<meta property="og:title" content="Research — Issam Alzouby">
-<meta property="og:description" content="Research on generative models for human motion synthesis, medical AI decision support, and real-time digital twins. Publications, talks, and deployed systems.">
+<meta property="og:title" content="AI &amp; Human Motion Research | Issam Alzouby">
+<meta property="og:description" content="Papers, presentations and deployed systems by Issam Alzouby: text-to-motion generation, medical AI decision support and digital twins.">
 <meta property="og:url" content="https://issamalzouby.com/research-portfolio/research">
 <meta property="og:image" content="https://issamalzouby.com/headshot.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -17,12 +17,12 @@
 <link rel="icon" href="/favicon.ico" sizes="256x256">
 <link rel="icon" href="/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;620&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="/research-portfolio/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/research-portfolio/assets/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/research-portfolio/assets/css/style.css">
 <script>
   (function () {
+    document.documentElement.classList.add("js");
     try {
       var saved = localStorage.getItem("theme");
       var prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
@@ -30,6 +30,7 @@
     } catch (e) {}
   })();
 </script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Research Portfolio", "item": "https://issamalzouby.com/research-portfolio"}, {"@type": "ListItem", "position": 2, "name": "Research", "item": "https://issamalzouby.com/research-portfolio/research"}]}]}</script>
 </head>
 
 <body>
@@ -178,7 +179,7 @@
 
       <div class="pub-list reveal" style="margin-top:40px">
         <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/meta-analysis.png" alt="" loading="lazy"></div>
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/meta-analysis.webp" alt="" loading="lazy" width="700" height="352" decoding="async"></div>
           <div>
             <h3 class="pub-title">Is Artificial Intelligence Saving Lives? A Meta-Analysis of Real-World Clinical Impact</h3>
             <p class="pub-authors">Chouffani El Fassi, S., Ngan, Z., <span class="me">Alzouby, I.</span>, et al.</p>
@@ -188,7 +189,7 @@
         </article>
 
         <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/medical-ai-market.jpeg" alt="" loading="lazy"></div>
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/medical-ai-market.webp" alt="" loading="lazy" width="700" height="380" decoding="async"></div>
           <div>
             <h3 class="pub-title">Gaps and Opportunities in the Medical AI Market</h3>
             <p class="pub-authors"><span class="me">Alzouby, I.</span>, Chouffani El Fassi, S., Shahrour, L., et al.</p>
@@ -198,7 +199,7 @@
         </article>
 
         <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/organ-dcd.png" alt="" loading="lazy"></div>
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/organ-dcd.webp" alt="" loading="lazy" width="700" height="421" decoding="async"></div>
           <div>
             <h3 class="pub-title">Computer Algorithms to Optimize Organ Donation After Circulatory Death (DCD)</h3>
             <p class="pub-authors">Chouffani El Fassi, S., <span class="me">Alzouby, I.</span>, Yüksel, I., Khan, T., et al.</p>
@@ -208,7 +209,7 @@
         </article>
 
         <article class="pub">
-          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/ecmo.png" alt="" loading="lazy"></div>
+          <div class="pub-thumb"><img src="/research-portfolio/assets/img/pubs/ecmo.webp" alt="" loading="lazy" width="700" height="344" decoding="async"></div>
           <div>
             <h3 class="pub-title">AI Tool to Time ECMO for SVC Syndrome Relief: A Use Case in Nonseminomatous Germ Cell Tumor Resection</h3>
             <p class="pub-authors">Chouffani El Fassi, S., Khoury, L., <span class="me">Alzouby, I.</span>, Haithcock, B.</p>
@@ -262,7 +263,7 @@
   </section>
 
   <!-- ================== SEMINAR PRESENTATIONS ================== -->
-  <section class="section">
+  <section class="section" id="presentations">
     <div class="wrap">
       <div class="reveal">
         <span class="eyebrow">Lab seminar</span>
@@ -274,16 +275,16 @@
       </div>
 
       <div class="rows reveal" style="margin-top:36px">
-        <div class="row-item"><div><div class="row-title">From Autoencoders to VQ-VAEs: A Mathematical Timeline</div></div><span class="row-meta">Tutorial</span></div>
-        <div class="row-item"><div><div class="row-title">Introduction to Human Motion Generation Models</div></div><span class="row-meta">Tutorial</span></div>
-        <div class="row-item"><div><div class="row-title">BAMM: Human Motion Modeling &amp; Architecture</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Training BAMM — Bidirectional Autoregressive Motion Model</div></div><span class="row-meta">Tutorial</span></div>
-        <div class="row-item"><div><div class="row-title">MoMask: Generative Masked Modeling of 3D Human Motions</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Diffusion Transformers with Representation Autoencoders</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Index Backpropagation Quantization</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Taming Teacher Forcing for Masked Autoregressive Video Generation</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow</div></div><span class="row-meta">Paper</span></div>
-        <div class="row-item"><div><div class="row-title">Soft-Masked Diffusion Language Models</div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/ae-to-vqvae">From Autoencoders to VQ-VAEs: A Mathematical Timeline</a></div></div><span class="row-meta">Tutorial</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/human-motion-generation-models">Introduction to Human Motion Generation Models</a></div></div><span class="row-meta">Tutorial</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/bamm-architecture">BAMM: Human Motion Modeling &amp; Architecture</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/training-bamm">Training BAMM — Bidirectional Autoregressive Motion Model</a></div></div><span class="row-meta">Tutorial</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/momask-presentation">MoMask: Generative Masked Modeling of 3D Human Motions</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/diffusion-transformers-rae">Diffusion Transformers with Representation Autoencoders</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/index-backpropagation-quantization">Index Backpropagation Quantization</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/taming-teacher-forcing-video-generation">Taming Teacher Forcing for Masked Autoregressive Video Generation</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/rectified-flow">Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow</a></div></div><span class="row-meta">Paper</span></div>
+        <div class="row-item"><div><div class="row-title"><a href="/presentations/soft-masked-diffusion">Soft-Masked Diffusion Language Models</a></div></div><span class="row-meta">Paper</span></div>
       </div>
     </div>
   </section>
@@ -363,15 +364,17 @@
       </div>
       <div class="footer-cols">
         <div class="footer-col">
-          <h4>Site</h4>
+          <p class="footer-head">Site</p>
           <ul>
             <li><a href="/research-portfolio/research">Research</a></li>
             <li><a href="/research-portfolio/projects">Projects</a></li>
             <li><a href="/research-portfolio/teaching">Teaching &amp; Outreach</a></li>
+            <li><a href="/bud-e-v2">BUD-E v2 assembly guide</a></li>
+            <li><a href="/minmoov">min-E build guide</a></li>
           </ul>
         </div>
         <div class="footer-col">
-          <h4>Elsewhere</h4>
+          <p class="footer-head">Elsewhere</p>
           <ul>
             <li><a href="https://scholar.google.com/citations?user=G51wdWQAAAAJ&amp;hl=en" rel="noopener">Google Scholar</a></li>
             <li><a href="https://github.com/ialzouby" rel="noopener">GitHub</a></li>
@@ -381,7 +384,7 @@
           </ul>
         </div>
         <div class="footer-col">
-          <h4>Contact</h4>
+          <p class="footer-head">Contact</p>
           <ul>
             <li><a href="mailto:ialzouby@charlotte.edu">ialzouby@charlotte.edu</a></li>
             <li><a href="mailto:ialzouby@gmail.com">ialzouby@gmail.com</a></li>

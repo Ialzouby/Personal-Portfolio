@@ -63,20 +63,9 @@ const PresentationCard = ({
                         }}
                     >
                         {slidesId ? (
-                            <div className="w-100 h-100 bg-secondary-subtle">
-                                <iframe
-                                    src={`https://docs.google.com/presentation/d/e/${slidesId}/embed?start=false&loop=false&delayms=3000&rm=minimal`}
-                                    frameBorder="0"
-                                    width="100%"
-                                    height="100%"
-                                    allowFullScreen={true}
-                                    style={{
-                                        objectFit: "cover",
-                                        pointerEvents: "none", // Prevent interaction
-                                    }}
-                                    title="Slide Preview"
-                                    loading="lazy"
-                                ></iframe>
+                            // the deck itself opens on the presentation's page: one deck here would weigh more than the page
+                            <div className="w-100 h-100 d-flex align-items-center justify-content-center text-white" style={{ background: "linear-gradient(135deg, #171b2b, #2a3a8f)" }}>
+                                <PiPresentationChart size={48} aria-hidden="true" />
                             </div>
                         ) : (
                             <Image
@@ -120,7 +109,7 @@ const PresentationCard = ({
                         </div>
 
                         {/* Title */}
-                        <h4
+                        <h3
                             className="n5-color fw-semibold mb-3"
                             style={{
                                 fontSize: "1.25rem",
@@ -132,7 +121,7 @@ const PresentationCard = ({
                             }}
                         >
                             {title}
-                        </h4>
+                        </h3>
 
                         {/* Description */}
                         <p className="n4-color fs-seven mb-4" style={{

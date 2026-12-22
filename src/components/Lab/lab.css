@@ -129,7 +129,7 @@ html:has(body.rl-body) { overflow-anchor: none; }
    shade behind them, feathered to nothing on every side, so they read there too and no edge shows. */
 .rl .rl-hero-inner::before { content: ""; position: absolute; z-index: -1; inset: -120px -190px -120px -170px; pointer-events: none; background: radial-gradient(closest-side, rgba(var(--shade), 0.8) 46%, rgba(var(--shade), 0)); }
 .rl .rl-hero-who { display: flex; align-items: center; gap: 12px; margin: 0 0 clamp(20px, 3vw, 34px); font-size: 15px; line-height: 1.3; color: var(--muted); }
-.rl .rl-hero-who b { display: block; font-weight: 500; color: var(--ink); }
+.rl .rl-name { display: block; margin: 0; font: inherit; font-weight: 500; letter-spacing: normal; text-transform: none; color: var(--ink); }
 .rl .rl-face { width: 44px; height: 44px; flex: none; object-fit: cover; border-radius: 50%; }
 /* the introduction: one ordinary sentence, sized to be read, not announced */
 .rl .rl-bio { margin: 0; max-width: 24ch; font-family: inherit; font-size: clamp(1.5rem, 2.5vw, 2.3rem); font-weight: 400; line-height: 1.22; letter-spacing: -0.02em; text-transform: none; color: var(--ink); text-wrap: pretty; }

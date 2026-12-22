@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Projects — Issam Alzouby</title>
-<meta name="description" content="Research systems, clinical AI tools, robotics, hardware, and competition-winning prototypes built by Issam Alzouby.">
+<title>Robotics &amp; AI Projects | Issam Alzouby</title>
+<meta name="description" content="Humanoid robots, an expressive robotic head, medical AI tools and award-winning prototypes built by Issam Alzouby.">
 <link rel="canonical" href="https://issamalzouby.com/research-portfolio/projects">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Issam Alzouby">
-<meta property="og:title" content="Projects — Issam Alzouby">
-<meta property="og:description" content="Research systems, clinical AI tools, robotics, hardware, and competition-winning prototypes built by Issam Alzouby.">
+<meta property="og:title" content="Robotics &amp; AI Projects | Issam Alzouby">
+<meta property="og:description" content="Humanoid robots, an expressive robotic head, medical AI tools and award-winning prototypes built by Issam Alzouby.">
 <meta property="og:url" content="https://issamalzouby.com/research-portfolio/projects">
 <meta property="og:image" content="https://issamalzouby.com/headshot.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -17,12 +17,12 @@
 <link rel="icon" href="/favicon.ico" sizes="256x256">
 <link rel="icon" href="/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;620&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="/research-portfolio/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/research-portfolio/assets/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/research-portfolio/assets/css/style.css">
 <script>
   (function () {
+    document.documentElement.classList.add("js");
     try {
       var saved = localStorage.getItem("theme");
       var prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
@@ -30,6 +30,7 @@
     } catch (e) {}
   })();
 </script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Research Portfolio", "item": "https://issamalzouby.com/research-portfolio"}, {"@type": "ListItem", "position": 2, "name": "Projects", "item": "https://issamalzouby.com/research-portfolio/projects"}]}]}</script>
 </head>
 
 <body>
@@ -92,13 +93,14 @@
         <button class="filter" type="button" data-filter="applied" aria-pressed="false">Applied AI &amp; systems</button>
       </div>
 
+      <h2 class="visually-hidden">All projects</h2>
       <div class="proj-grid">
 
         <!-- ---------- motion & generative AI ---------- -->
 
 
         <article class="proj reveal" data-category="motion">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/motion-autoencoder.png" alt="Motion autoencoder reconstruction" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/motion-autoencoder.webp" alt="Motion autoencoder reconstruction" loading="lazy" width="760" height="449" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Representation learning</span>
             <h3>Motion Encoder Research — VQ-VAE</h3>
@@ -111,7 +113,7 @@
         </article>
 
         <article class="proj reveal" data-category="motion">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/wav2lip-ios.png" alt="Wav2Lip running on iOS" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/wav2lip-ios.webp" alt="Wav2Lip running on iOS" loading="lazy" width="760" height="536" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">On-device inference</span>
             <h3>Wav2Lip Lip-Sync Model — iOS Deployment</h3>
@@ -128,7 +130,7 @@
 
 
         <article class="proj reveal" data-category="medical">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/chexpert-resnet.png" alt="Chest X-ray classification results" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/chexpert-resnet.webp" alt="Chest X-ray classification results" loading="lazy" width="600" height="265" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Medical imaging</span>
             <h3>ResNet CNN Fine-Tuned on CheXpert</h3>
@@ -141,7 +143,7 @@
         </article>
 
         <article class="proj reveal" data-category="medical">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/vitalhealth.png" alt="VitalHealth application" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/vitalhealth.webp" alt="VitalHealth application" loading="lazy" width="619" height="410" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">AI4Health</span>
             <h3>VitalHealth: AI-Powered Health Monitoring</h3>
@@ -157,7 +159,7 @@
         <!-- ---------- embodied AI ---------- -->
 
         <article class="proj reveal" data-category="embodied">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/humanoid-robot.png" alt="Humanoid robot platform" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/humanoid-robot.webp" alt="Humanoid robot platform" loading="lazy" width="210" height="290" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Embodied AI</span>
             <h3>Humanoid Robot</h3>
@@ -170,7 +172,7 @@
         </article>
 
         <article class="proj reveal" data-category="embodied">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/expressive-head.jpg" alt="17-DOF expressive humanoid head" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/expressive-head.webp" alt="17-DOF expressive humanoid head" loading="lazy" width="760" height="427" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Human–robot interaction</span>
             <h3>Humanoid Expressive Head — 17 DOF</h3>
@@ -188,7 +190,7 @@
         <article class="proj reveal" data-category="applied">
           <div class="proj-media">
             <span class="proj-award">1st place</span>
-            <img src="/research-portfolio/assets/img/projects/nasa-spaceapps.jpg" alt="NASA Space Apps Challenge project" loading="lazy">
+            <img src="/research-portfolio/assets/img/projects/nasa-spaceapps.webp" alt="NASA Space Apps Challenge project" loading="lazy" width="760" height="558" decoding="async">
           </div>
           <div class="proj-body">
             <span class="proj-kicker">NASA Space Apps 2025</span>
@@ -203,7 +205,7 @@
         </article>
 
         <article class="proj reveal" data-category="applied">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/gitscan.png" alt="GitScan repository analysis interface" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/gitscan.webp" alt="GitScan repository analysis interface" loading="lazy" width="760" height="448" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Applied AI</span>
             <h3>GitScan: AI-Driven GitHub Repo Security Analyzer</h3>
@@ -216,7 +218,7 @@
         </article>
 
         <article class="proj reveal" data-category="applied">
-          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/homelab.jpg" alt="Home lab GPU cluster" loading="lazy"></div>
+          <div class="proj-media"><img src="/research-portfolio/assets/img/projects/homelab.webp" alt="Home lab GPU cluster" loading="lazy" width="760" height="427" decoding="async"></div>
           <div class="proj-body">
             <span class="proj-kicker">Infrastructure</span>
             <h3>Home Lab — AI Fine-Tuning Cluster</h3>
@@ -231,7 +233,7 @@
         <article class="proj reveal" data-category="applied">
           <div class="proj-media">
             <span class="proj-award">2nd place</span>
-            <img src="/research-portfolio/assets/img/projects/unity-vision.jpg" alt="Unity Vision iOS app" loading="lazy">
+            <img src="/research-portfolio/assets/img/projects/unity-vision.webp" alt="Unity Vision iOS app" loading="lazy" width="760" height="577" decoding="async">
           </div>
           <div class="proj-body">
             <span class="proj-kicker">NC State Hackathon</span>
@@ -275,15 +277,17 @@
       </div>
       <div class="footer-cols">
         <div class="footer-col">
-          <h4>Site</h4>
+          <p class="footer-head">Site</p>
           <ul>
             <li><a href="/research-portfolio/research">Research</a></li>
             <li><a href="/research-portfolio/projects">Projects</a></li>
             <li><a href="/research-portfolio/teaching">Teaching &amp; Outreach</a></li>
+            <li><a href="/bud-e-v2">BUD-E v2 assembly guide</a></li>
+            <li><a href="/minmoov">min-E build guide</a></li>
           </ul>
         </div>
         <div class="footer-col">
-          <h4>Elsewhere</h4>
+          <p class="footer-head">Elsewhere</p>
           <ul>
             <li><a href="https://scholar.google.com/citations?user=G51wdWQAAAAJ&amp;hl=en" rel="noopener">Google Scholar</a></li>
             <li><a href="https://github.com/ialzouby" rel="noopener">GitHub</a></li>
@@ -293,7 +297,7 @@
           </ul>
         </div>
         <div class="footer-col">
-          <h4>Contact</h4>
+          <p class="footer-head">Contact</p>
           <ul>
             <li><a href="mailto:ialzouby@charlotte.edu">ialzouby@charlotte.edu</a></li>
             <li><a href="mailto:ialzouby@gmail.com">ialzouby@gmail.com</a></li>
