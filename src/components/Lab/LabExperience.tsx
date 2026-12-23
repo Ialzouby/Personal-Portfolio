@@ -12,7 +12,7 @@ import dynamic from "next/dynamic";
 import { AWARDS, BIO, EXHIBIT_PAGES, EXHIBIT_PAGE_IDS, exhibitPreview, GARAGE_STOP_ORDER, ORGS, PAPERS, ROOM_PHOTOS, type ExhibitPage, type GarageStopId } from "./content";
 import { PROJECT_COLLECTIONS } from "./projects";
 import { EXHIBIT_ITEMS, type BrowseSection } from "./exhibitItems";
-import { TOOL } from "./tool";
+import { TOOL, TV_VIDEO } from "./tool";
 import { lockSections } from "./sectionLock";
 import "./lab.css";
 
@@ -32,7 +32,7 @@ const STEPS = [
   {
     key: "Built",
     title: "It started in a garage.",
-    body: "Scroll to watch the parts fly from the printer and assemble on the stand.",
+    body: "Watch the parts fly from the printer and assemble on the stand.",
     specs: [["Platform", "Open-source humanoid"], ["Build", "3D printed, assembled by hand"]],
   },
   {
@@ -56,7 +56,7 @@ const STEPS = [
 ];
 const STOP_COPY: Record<GarageStopId, { title: string; body: string; exhibit?: ExhibitPage }> = {
   Work: { title: "Projects", body: "Pick a build on the shelf for its details." },
-  Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor. Its home page is on the screen." },
+  Tool: { title: deployedAppPreview.title, body: "The motion research, commercialized with my advisor. On the screen: how a humanoid learns to follow a motion, from my video on SuperMimic." },
   Research: { title: "Research", body: "Pick a paper for its summary.", exhibit: "research" },
   Speaking: { title: "Speaking", body: "Pick an event for its photo and details.", exhibit: "speaking" },
   Talks: { title: "Presentations", body: "", exhibit: "presentations" },
@@ -237,7 +237,7 @@ export default function LabExperience() {
           room: {
             papers: PAPERS.map((p) => ({ journal: p.journal, title: p.title, status: p.status, authors: p.authors.join(", ").replace(", et al.", " et al.") })),
             badges: AWARDS,
-            screen: TOOL.shot.src,
+            screen: { video: TV_VIDEO.src, poster: TV_VIDEO.poster },
             projects: PROJECT_COLLECTIONS[collectionRef.current].items,
             photos: ROOM_PHOTOS.map((id) => `/images/lab-gallery/${id}.webp`),
             logos: ORGS.map((o) => `/images/logos-wall/${o.file}.webp`),
@@ -307,12 +307,11 @@ export default function LabExperience() {
     let arrivedTimer = 0;
     const lock = lockSections({
       stages: () => stageEls.current.slice(0, CARDS.length + 2),
-      free: (stage) => stage === 1, // the assembly plays out as you scroll through the first step
+      free: () => false, // every card is one stop: the build on the first plays by itself
       paused: () => root.matches(".rl--flat, .rl--inspect, .rl--duck, .rl--opening-exhibit"),
       reducedMotion,
       push: (amount, dir) => {
         root.style.setProperty("--rl-push", amount.toFixed(3));
-        root.style.setProperty("--rl-push-y", `${(-dir * amount * 14).toFixed(1)}px`);
         root.dataset.push = dir > 0 ? "down" : dir < 0 ? "up" : "";
       },
       arrived: () => {
@@ -660,6 +659,7 @@ export default function LabExperience() {
               )}
               {g.key === "Tool" && (
                 <ul className="rl-stop-links">
+                  <li><a href={TV_VIDEO.youtube} className="rl-link" target="_blank" rel="noreferrer">Watch the video</a></li>
                   <li><a href={TOOL.url} className="rl-link" target="_blank" rel="noreferrer">Open the live app</a></li>
                 </ul>
               )}

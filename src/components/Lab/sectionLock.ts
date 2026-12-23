@@ -2,10 +2,11 @@
    while you read); at its edge it holds, and it takes a deliberate push to move on. Moving on is a
    glide of the page itself, so the camera travels between sections exactly as it does on a scroll.
 
-   - wheel and trackpad: a push of PUSH px against the edge moves one section; the rest of that
-     swipe (a trackpad's momentum) is swallowed, so one swipe is one section
-   - touch: the next section catches a swipe; a swipe let go between two sections settles on the
-     one it was heading for if it went a quarter of the way, else back where it was
+   - wheel and trackpad: a swipe, or one step of a mouse wheel, moves one section at once; the slowing
+     tail of that swipe (a trackpad's momentum) is not counted, so a fling never goes two sections, and
+     a new swipe is recognised the moment it starts, momentum or not
+   - touch: the next section catches a swipe and the page eases back onto it; a swipe let go between
+     two sections settles on the one it was heading for if it went a quarter of the way, else back
    - keys: the arrows scroll inside a section and step to the next at its edge; Page Up/Down and
      the space bar go a whole section
    - anything else (the scrollbar): settles on the nearest section once it stops */
@@ -22,9 +23,8 @@ export function lockSections(o: {
   arrived: () => void;
   reducedMotion: boolean;
 }): SectionLock {
-  const PUSH = 200;
+  const PUSH = 24; // px of a swipe that count as meaning it: less is a brush of the trackpad, and nothing moves
   const SHARE = 0.25;
-  const QUIET = 180;
 
   const zones = (): Zone[] => {
     const vh = window.innerHeight, y = window.scrollY;
@@ -58,9 +58,10 @@ export function lockSections(o: {
     return false;
   };
 
-  let frame = 0, gliding = false, quietUntil = 0, lastWheel = 0, lastAbs = 0, lastKey = 0;
+  let frame = 0, gliding = false, lastWheel = 0, lastKey = 0;
+  const recent: number[] = []; // the sizes of the latest wheel events in this swipe
   let push = 0, pushDir = 0, pushTimer = 0, idleTimer = 0, wheelDir = 0;
-  let touching = false, touchOrigin = -1, caughtAt = -1, caughtUntil = 0, originY = window.scrollY;
+  let touching = false, touchOrigin = -1, originY = window.scrollY;
   let source: "wheel" | "touch" | "key" | "other" = "other";
 
   const scrollToY = (y: number) => window.scrollTo({ top: y, behavior: "instant" });
@@ -91,21 +92,20 @@ export function lockSections(o: {
     if (Math.abs(dist) < 2 || o.reducedMotion) {
       scrollToY(to);
       originY = to;
-      quietUntil = performance.now() + QUIET;
       o.arrived();
       return;
     }
-    const ms = Math.min(1300, Math.max(650, 450 + (Math.abs(dist) / window.innerHeight) * 500));
+    const ms = Math.min(1000, Math.max(360, 520 + (Math.abs(dist) / window.innerHeight) * 260) * (Math.abs(dist) < window.innerHeight * 0.4 ? 0.6 : 1));
     const t0 = performance.now();
     gliding = true;
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / ms);
-      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      // off quickly and settles in gently: it answers the swipe at once, and lands without a bump
+      const e = 1 - Math.pow(1 - t, 3.2);
       scrollToY(t < 1 ? from + dist * e : to);
       if (t < 1) { frame = requestAnimationFrame(step); return; }
       gliding = false;
       originY = to;
-      quietUntil = performance.now() + QUIET;
       o.arrived();
     };
     frame = requestAnimationFrame(step);
@@ -122,22 +122,27 @@ export function lockSections(o: {
     if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || o.paused()) return;
     const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1);
     if (ownScroll(e.target, dy)) return;
-    const now = performance.now(), abs = Math.abs(dy), dir = Math.sign(dy);
-    // a new swipe, and not the tail of the last one: a pause, a turn, or a sudden rise in speed
-    const fresh = now - lastWheel > 220 || dir !== wheelDir || abs > lastAbs * 1.6 + 8;
+    // A swipe speeds up and its momentum only slows down. So an event counts as someone meaning to
+    // move when it comes after a pause, turns the other way, or is at least as fast as the swipe has
+    // been lately; the slowing tail of the last swipe never counts, however long it runs.
+    // (Times are the events' own: after a stall the page gets a burst of them at once.)
+    const now = e.timeStamp || performance.now(), abs = Math.abs(dy), dir = Math.sign(dy);
+    if (now - lastWheel > 200 || dir !== wheelDir) recent.length = 0;
+    recent.push(abs);
+    if (recent.length > 30) recent.shift();
+    const lately = (n: number) => { const r = recent.slice(-n); return r.reduce((a, b) => a + b, 0) / r.length; };
+    const meant = recent.length < 3 || lately(3) >= lately(30) * 0.98;
     lastWheel = now;
-    lastAbs = abs;
     wheelDir = dir;
     source = "wheel";
     window.clearTimeout(idleTimer);
     const z = zones(), y = window.scrollY, last = z[z.length - 1];
     if (y > last.end + 1) {
       // below the last section the page scrolls as usual, and the last section catches it on the way back up
-      if (dir < 0 && y + dy < last.end) { e.preventDefault(); scrollToY(last.end); quietUntil = now + QUIET; }
+      if (dir < 0 && y + dy < last.end) { e.preventDefault(); scrollToY(last.end); }
       return;
     }
     if (gliding) { e.preventDefault(); return; }
-    if (now < quietUntil && !fresh) { e.preventDefault(); quietUntil = now + QUIET; return; }
     const i = zoneAt(z, y);
     if (i < 0) {
       // between two sections (the scrollbar left it there): finish the way it is going
@@ -147,21 +152,17 @@ export function lockSections(o: {
       return;
     }
     const s = z[i], room = dir > 0 ? s.end - y : y - s.start;
-    if (room >= abs) return; // inside the section: an ordinary scroll
+    if (room >= abs) return; // inside the section (the assembly): an ordinary scroll
     if (dir > 0 && i === z.length - 1) return; // on past the last section
     e.preventDefault();
-    if (room > 1) {
-      // the edge of the section: it holds here, and the rest of this swipe is spent
-      scrollToY(dir > 0 ? s.end : s.start);
-      quietUntil = now + QUIET;
-      return;
-    }
+    if (room > 1) { scrollToY(dir > 0 ? s.end : s.start); return; } // the section's edge
     if (dir < 0 && i === 0) return;
+    if (!meant) return; // the tail of a swipe: it is spent here
     if (dir !== pushDir) push = 0;
     pushDir = dir;
-    push += Math.min(abs, PUSH / 2); // no single jolt moves on by itself
+    push += abs;
     window.clearTimeout(pushTimer);
-    pushTimer = window.setTimeout(clearPush, 360);
+    pushTimer = window.setTimeout(clearPush, 300);
     if (push >= PUSH) moveOn(z, i, dir);
     else o.push(push / PUSH, dir);
   };
@@ -197,8 +198,6 @@ export function lockSections(o: {
     source = "touch";
     cancelAnimationFrame(frame);
     gliding = false;
-    caughtAt = -1;
-    caughtUntil = 0;
     window.clearTimeout(idleTimer);
     originY = window.scrollY;
     const z = zones();
@@ -237,13 +236,6 @@ export function lockSections(o: {
     if (source === "key" && now - lastKey < 700) return;
     if (source === "touch" && !touching && touchOrigin >= 0) {
       const z = zones(), y = window.scrollY;
-      if (caughtAt >= 0) {
-        // the section that caught the swipe keeps it for as long as the swipe's momentum keeps pushing
-        if (now < caughtUntil) { if (Math.abs(y - caughtAt) > 1) { scrollToY(caughtAt); caughtUntil = now + 160; } return; }
-        caughtAt = -1;
-        touchOrigin = -1;
-        return;
-      }
       const dir = Math.sign(y - originY), next = touchOrigin + dir, from = z[touchOrigin];
       let catchAt = -1;
       // the far edge of the section the swipe began in (the end of the assembly), then the next section
@@ -251,12 +243,10 @@ export function lockSections(o: {
       else if (dir < 0 && originY > from.start + 1 && y < from.start) catchAt = from.start;
       else if (dir && next >= 0 && next < z.length && (dir > 0 ? y >= z[next].start : y <= z[next].end)) catchAt = dir > 0 ? z[next].start : z[next].end;
       if (catchAt >= 0) {
-        caughtAt = catchAt;
-        caughtUntil = now + 160;
+        // the swipe's momentum stops here, and the page eases back onto the section
         halt();
-        scrollToY(catchAt);
-        originY = catchAt;
-        o.arrived();
+        touchOrigin = -1;
+        glideTo(catchAt);
         return;
       }
     }

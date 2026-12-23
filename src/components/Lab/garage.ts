@@ -18,8 +18,8 @@ import { workshopFinishes } from "./surfaces";
 export type GarageData = {
   papers: { journal: string; title: string; authors: string; status: string }[];
   badges: { place: string; event: string; year?: string; note?: string }[];
-  /** a tall capture of the tool's page, for the wall screen */
-  screen: string;
+  /** what plays on the wall TV: a silent looping clip, and a still of its first frame for until it loads */
+  screen: { video: string; poster: string };
   projects: ShelfProject[];
   photos: string[];
   logos: string[];
@@ -48,7 +48,7 @@ export type Garage = {
   entrance: GarageStop;
   cameraBounds: THREE.Box3;
   /** `time` in seconds. `hush` (0-1) dims the backdrop during close-ups. */
-  update: (time: number, hush?: number, buildProgress?: number) => void;
+  update: (time: number, hush?: number, buildProgress?: number, camera?: THREE.Camera, still?: boolean) => void;
 };
 
 export const WALL = -3.2;
@@ -764,6 +764,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
 
   /* ---------- the tool, on the wall-mounted TV ---------- */
   const screenAt: V3 = [1.98, 1.67, WALL];
+  let tvPanel: THREE.Mesh | null = null;
   const screenMat = glow({ color: 0x15181c });
   {
     const W = 1.24, H = W * 9 / 16, rim = 0.016, chin = 0.033;
@@ -818,16 +819,35 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
       color: 0x9eacbb, roughness: 0.12, metalness: 0.35, clearcoat: 0.75, clearcoatRoughness: 0.095,
       transparent: true, opacity: 0.14, depthWrite: false,
     });
-    sheet(W, H, screenMat, 0, 0, 0.147, tv);
+    tvPanel = sheet(W, H, screenMat, 0, 0, 0.147, tv);
     sheet(W, H, tvGlass, 0, 0, 0.152, tv);
-    image(data.screen, (t) => {
-      const img = t.image as { width: number; height: number };
-      t.wrapT = THREE.ClampToEdgeWrapping;
-      t.repeat.set(1, (img.width * (H / W)) / img.height); // one screen's worth of a long page
-      t.offset.set(0, 1 - t.repeat.y);
+    image(data.screen.poster, (t) => {
+      if (screenMat.map) return; // the video got there first
       screenMat.map = t; screenMat.needsUpdate = true; rebase(screenMat, 0xe7ebef);
     });
   }
+  /* The clip is fetched the first time the TV comes into view, and plays only while it is in view. */
+  const tvVideo = document.createElement("video");
+  Object.assign(tvVideo, { muted: true, loop: true, playsInline: true, preload: "none" });
+  tvVideo.setAttribute("muted", "");
+  tvVideo.setAttribute("playsinline", "");
+  let tvVideoOn = false;
+  const showTvVideo = (inView: boolean) => {
+    if (inView === tvVideoOn) return;
+    tvVideoOn = inView;
+    if (!inView) { tvVideo.pause(); return; }
+    if (!tvVideo.src) {
+      tvVideo.src = data.screen.video;
+      tvVideo.addEventListener("playing", () => {
+        const t = new THREE.VideoTexture(tvVideo);
+        t.colorSpace = THREE.SRGBColorSpace;
+        screenMat.map?.dispose();
+        screenMat.map = t; screenMat.needsUpdate = true; rebase(screenMat, 0xe7ebef); refresh();
+      }, { once: true });
+    }
+    tvVideo.play().catch(() => { tvVideoOn = false; }); // a browser that will not play it keeps the still
+  };
+  const tvSeen = new THREE.Frustum(), tvView = new THREE.Matrix4();
 
   /* ---------- photos: a grid of framed prints ---------- */
   const photosAt: V3 = [17.65, 1.64, WALL];
@@ -1043,7 +1063,7 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
 
   let lastTime = 0, lastHush = 0, lastBuild = 0;
   function refresh() { update(lastTime, lastHush, lastBuild); }
-  function update(time: number, hush = 0, buildProgress = 0) {
+  function update(time: number, hush = 0, buildProgress = 0, camera?: THREE.Camera, still = false) {
     lastTime = time; lastHush = hush; lastBuild = buildProgress;
     const quiet = 1 - 0.93 * hush;
     for (const { m, base } of tones) m.color.setHex(base).multiplyScalar(quiet);
@@ -1052,8 +1072,10 @@ export function buildGarage(scene: THREE.Scene, loader: GLTFLoader, data: Garage
     printer.update(time, assemblyDoorOpen(buildProgress), buildProgress < FIRST_PRINT);
     halo.opacity = 0.08 * quiet;
     bloom.opacity = 0.25 * quiet;
-    // the page on the screen scrolls slowly down and back while you are in front of it
-    if (screenMat.map) { const t = screenMat.map, span = 1 - t.repeat.y; t.offset.y = span * (1 - 0.45 * (0.5 - 0.5 * Math.cos(time * 0.08))); }
+    if (camera && tvPanel && !still) {
+      tvSeen.setFromProjectionMatrix(tvView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      showTvVideo(tvSeen.intersectsObject(tvPanel));
+    }
 
   }
   refresh();

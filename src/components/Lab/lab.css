@@ -304,12 +304,11 @@ body.rl-dragging, body.rl-dragging * { cursor: grabbing !important; user-select:
    and the cards lean the same way; a section that has just been reached flashes the rail once */
 .rl .rl-way-push { position: absolute; left: 22px; right: 22px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--accent); transform: scaleX(var(--rl-push, 0)); transform-origin: left center; opacity: min(1, calc(var(--rl-push, 0) * 3)); transition: transform 0.12s ease-out, opacity 0.2s ease; pointer-events: none; }
 .rl[data-push="up"] .rl-way-push { transform-origin: right center; }
-.rl .rl-panels { translate: 0 var(--rl-push-y, 0px); transition: translate 0.25s ease-out; }
 .rl .rl-way.is-arrived { animation: rl-arrive 0.9s ease-out; }
 .rl .rl-way.is-arrived .rl-way-now { animation: rl-arrive-label 0.9s ease-out; }
 @keyframes rl-arrive { 0% { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(75, 156, 211, 0.35); } 100% { border-color: var(--line); box-shadow: 0 0 0 3px rgba(75, 156, 211, 0); } }
 @keyframes rl-arrive-label { 0% { color: var(--accent); } 100% { color: var(--ink); } }
-@media (prefers-reduced-motion: reduce) { .rl .rl-panels { transition: none; translate: none; } .rl .rl-way.is-arrived, .rl .rl-way.is-arrived .rl-way-now { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rl .rl-way.is-arrived, .rl .rl-way.is-arrived .rl-way-now { animation: none; } }
 .rl .rl-way-now { flex: none; min-width: 6.5em; color: var(--ink); font-size: 13.5px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 .rl .rl-way-segs { display: flex; flex: 1; gap: 4px; min-width: 0; }
 .rl .rl-way-seg { position: relative; flex: 1 1 0; min-width: 6px; height: 30px; padding: 0; border: 0; background: transparent; cursor: pointer; }

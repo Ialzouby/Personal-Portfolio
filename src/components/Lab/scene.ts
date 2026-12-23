@@ -1365,7 +1365,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
     Math.min(1, Math.max(0, (x - a) / edge)) * Math.min(1, Math.max(0, (b - x) / edge));
   let t = opts.reducedMotion ? 0.55 : 0;
   let burst = 0, sincePrompt = 99, xray = 0;
-  let last = performance.now(), raf = 0, shadowTick = 0;
+  let last = performance.now(), raf = 0, shadowTick = 0, shownBuild = 0;
   const TRAVEL = 1.5; // seconds for a new prompt to get from the words to the robot's arms
 
   const frame = (now: number) => {
@@ -1394,10 +1394,18 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
 
 
     const { smoothstep } = THREE.MathUtils;
-    const scrollBuild = S < 1 ? 0 : S < 2 ? local : 1;
-    // Reduced motion shows the printer and the finished robot as two still views.
-    const buildProgress = opts.reducedMotion ? (scrollBuild >= 0.52 ? 1 : 0) : scrollBuild;
+    // On the build's card the robot builds itself: the parts fly from the printer to the stand at their
+    // own pace, about two and a half seconds for the whole build. Back up to the start and it unbuilds.
+    const scrollBuild = S < 0.98 ? 0 : 1;
     const inBuild = S >= 0.86 && S < 2;
+    if (!inBuild || first) shownBuild = scrollBuild;
+    else {
+      const gap = scrollBuild - shownBuild;
+      const move = Math.min(Math.abs(gap) * 3.2, 0.42) * real;
+      shownBuild = Math.abs(gap) <= move ? scrollBuild : shownBuild + Math.sign(gap) * move;
+    }
+    // Reduced motion shows the printer and the finished robot as two still views.
+    const buildProgress = opts.reducedMotion ? (scrollBuild >= 0.52 ? 1 : 0) : shownBuild;
     const assembling = inBuild && buildProgress < ASSEMBLY_COMPLETE;
     if (assembly) {
       assembly.group.visible = assembling;
@@ -1506,7 +1514,7 @@ export function createLabScene(canvas: HTMLCanvasElement, opts: {
       m.opacity = virtual;
     }
     // the room steps back while you are in the head, with the projection, or touring the hardware
-    garage.update(t, Math.max(dive, insp * 0.8, virtual * 0.7), buildProgress);
+    garage.update(t, Math.max(dive, insp * 0.8, virtual * 0.7), buildProgress, camera, opts.reducedMotion);
     garage.duck.update(dt);
     const look = (1 - dive) * (1 - insp);
 
